@@ -78,7 +78,7 @@ export class TraceService {
     const diagnostics = [...new Set([...value.diagnostics, ...value.normalizer.diagnostics()])];
     if (all.length >= MAX_EVENTS) diagnostics.push("仅保留最近 3000 个事件；更早记录未包含在当前分页中。");
     return {
-      session: { ...value.summary! }, events: all.slice(start, end).map(detail => structuredClone(detail.event)),
+      session: { ...value.summary!, model: value.summary!.model ?? all.findLast(detail => detail.event.model)?.event.model }, events: all.slice(start, end).map(detail => structuredClone(detail.event)),
       total: all.length, hasMore: start > 0, nextBefore: start > 0 ? start : undefined,
       revision: value.revision, generation: value.cursor.generation, diagnostics: diagnostics.slice(0, 24),
     };

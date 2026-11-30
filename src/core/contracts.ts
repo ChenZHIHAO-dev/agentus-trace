@@ -11,9 +11,12 @@ export interface TraceEventDTO {
   preview: string; timestamp: string; endTime?: string; durationMs?: number;
   status: TraceStatus; actor: string; toolName?: string; callId?: string;
   childSessionIds?: string[]; truncated?: boolean; rawRefs: RawReference[];
+  /** 仅携带记录中实际存在的字段；model是已保存上下文，不推断请求内容。 */
+  channel?: string; model?: string; usage?: Record<string, unknown>; sourceTypes?: string[];
 }
 export interface TraceDetailDTO {
   event: TraceEventDTO; input?: unknown; output?: unknown; raw: unknown[];
+  metadata?: Record<string, unknown>;
 }
 export interface TimelineDTO {
   session: SessionSummary; events: TraceEventDTO[]; total: number;

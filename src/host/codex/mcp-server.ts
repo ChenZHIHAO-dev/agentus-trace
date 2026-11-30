@@ -34,12 +34,12 @@ export class ConversationBindings {
 }
 
 export function createTraceServer(reader: TraceReader, html: string): McpServer {
-  const server = new McpServer({ name: "agentus-trace", version: "0.1.0" });
+  const server = new McpServer({ name: "agentus-trace", version: "0.1.1" });
   const bindings = new ConversationBindings();
   const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
   server.registerResource("执行轨迹", VIEW_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: VIEW_URI, mimeType: "text/html;profile=mcp-app", text: html,
-      _meta: { ui: { prefersBorder: false } } }],
+      _meta: { ui: { prefersBorder: false }, "openai/ui": { preferredDisplayMode: "fullscreen", availableDisplayModes: ["fullscreen"] } } }],
   }));
   const errorResult = (error: unknown) => ({
     isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "读取轨迹失败。" }],
@@ -61,10 +61,11 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
   }, async (_args, extra) => {
     try {
       const scope = bindings.open(extra._meta);
-      const timeline = await reader.readTimeline(scope.threadId, undefined, 100);
+      // 入口先打开UI；文件不存在/身份不匹配等读取错误由面板呈现，不阻塞入口。
+      const session: SessionSummary = { id: scope.threadId, title: "当前 Codex 聊天", cwd: "", startedAt: "", updatedAt: "" };
       return { content: [], structuredContent: {
-        session: timeline.session, mode: "native", canSelectSession: false,
-      }, _meta: { binding: scope, initialTimeline: timeline } };
+        session, mode: "native", canSelectSession: false,
+      }, _meta: { binding: scope } };
     } catch (error) { return errorResult(error); }
   });
   const common = { token: z.string().min(1), sessionId: z.string().optional() };

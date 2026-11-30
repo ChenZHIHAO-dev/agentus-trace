@@ -4,7 +4,8 @@ Agentus Trace is independently written. It studies event organization and readin
 
 - Session Analyzer (BSD-3-Clause): https://github.com/Yijia-Zhou/session-analyzer
 - Codex Trace (MIT): https://github.com/PixelPaw-Labs/codex-trace
-- DeepSeek Harness: https://github.com/deepseek-ai/deepseek-harness
+- OpenCode (MIT): https://github.com/anomalyco/opencode
+- DeepSeek Harness (MIT): https://github.com/deepseek-ai/deepseek-harness
 - CC Switch: https://github.com/farion1231/cc-switch
 
 No implementation code, screenshots, or real transcripts from these reference projects have been copied. Demo data and media are synthetic.

@@ -83,3 +83,49 @@ export function reconcileTimelineWindow(
     events: sourceChanged ? [] : mergeEventWindow(edge === "older" ? current.events : [], incoming.events, edge),
   };
 }
+
+
+export type OverviewLayout = "time" | "turn" | "call";
+export interface TurnGroup { id: string; number: number; events: TraceEventDTO[]; }
+
+/** 序号只对应当前窗口；原始 turnId 始终保留，不猜全会话的轮次编号。 */
+export function groupTurns(events: TraceEventDTO[]): TurnGroup[] {
+  const groups = new Map<string, TurnGroup>();
+  for (const event of events) {
+    const id = event.turnId || "__unscoped__";
+    let group = groups.get(id);
+    if (!group) { group = { id, number: groups.size + 1, events: [] }; groups.set(id, group); }
+    group.events.push(event);
+  }
+  return [...groups.values()];
+}
+
+export interface OverviewItem {
+  event: TraceEventDTO; lane: "input" | "model" | "tool";
+  left: number; width: number; point: boolean;
+}
+
+/** 时间只来自已记录起止；轮次/调用是位置索引，不伪装成运行时长。 */
+export function overviewItems(events: TraceEventDTO[], layout: OverviewLayout): OverviewItem[] {
+  const spans = events.map(eventSpan).filter((span): span is EventSpan => Boolean(span));
+  const start = Math.min(...spans.map(span => span.start));
+  const end = Math.max(...spans.map(span => span.end ?? span.start));
+  const range = Math.max(1, end - start);
+  const groups = groupTurns(events);
+  const turns = new Map(groups.map((group, index) => [group.id, index]));
+  return events.flatMap((event, index) => {
+    const lane = event.kind === "tool" ? "tool" : event.kind === "assistant" || event.kind === "reasoning" ? "model" : "input";
+    if (layout === "time") {
+      const span = eventSpan(event);
+      if (!span) return [];
+      const left = (span.start - start) / range * 98;
+      const point = span.end === undefined || span.end === span.start;
+      return [{ event, lane, left, width: point ? 0 : (span.end! - span.start) / range * 98, point } as OverviewItem];
+    }
+    if (layout === "call") return [{ event, lane, left: index / Math.max(events.length, 1) * 100, width: 90 / Math.max(events.length, 1), point: false } as OverviewItem];
+    const turn = turns.get(event.turnId || "__unscoped__")!;
+    const group = groups[turn]!;
+    const within = group.events.findIndex(item => item.id === event.id);
+    return [{ event, lane, left: (turn + within / group.events.length) / groups.length * 100, width: 90 / groups.length / group.events.length, point: false } as OverviewItem];
+  });
+}

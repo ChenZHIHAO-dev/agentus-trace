@@ -117,6 +117,7 @@ export class CodexNormalizer {
   private readonly active = new Set<Entry>();
   private readonly dirty = new Set<Entry>();
   private totalBytes = 0;
+  private contextModel = "";
   constructor(private readonly sessionId: string, maxEvents = 3_000) {
     this.maxEvents = Number.isFinite(maxEvents) ? Math.min(10_000, Math.max(1, Math.trunc(maxEvents))) : 3_000;
   }
@@ -151,13 +152,17 @@ export class CodexNormalizer {
       return;
     }
     if (recordType === "session_meta" || recordType === "turn_context") {
+      if (str(payload.model)) this.contextModel = clip(str(payload.model), 512).text;
       this.add(scope, "context", recordType === "session_meta" ? "会话信息" : "回合上下文", payload, record, line, recordType, timestamp); return;
     }
     if (recordType === "compacted" || ["context_compacted", "context_compaction", "compaction", "compacted"].includes(kind)) {
       this.add(scope, "context", "上下文压缩", payload, record, line, recordType, timestamp); return;
     }
     if (["token_count", "token_usage", "context_usage"].includes(kind)) {
-      this.add(scope, "context", "用量记录", payload.info ?? payload.usage ?? payload, record, line, recordType, timestamp); return;
+      const usage = payload.info ?? payload.usage ?? payload;
+      const entry = this.add(scope, "context", "用量记录", usage, record, line, recordType, timestamp);
+      entry.detail.event.usage = project(row(usage)).value as Row;
+      return;
     }
     if (recordType === "event_msg" && ["item_completed", "item_started"].includes(kind)) {
       const item = row(payload.item); const itemType = typeName(item.type);
@@ -218,6 +223,10 @@ export class CodexNormalizer {
         this.totalBytes -= entry.bytes;
         entry.detail.raw = [{ _traceNote: "Detail evicted by the 8 MiB memory budget; use rawRefs for source provenance" }];
         delete entry.detail.input;
+        const schemaOmitted = entry.detail.metadata?.schema !== undefined || entry.detail.metadata?.schemaOmitted === true;
+        const usageOmitted = entry.detail.event.usage !== undefined || entry.detail.metadata?.usageOmitted === true;
+        delete entry.detail.event.usage;
+        entry.detail.metadata = { _traceNote: "Metadata omitted by the shared detail memory budget", ...(schemaOmitted ? { schemaOmitted: true } : {}), ...(usageOmitted ? { usageOmitted: true } : {}) };
         entry.detail.output = entry.detail.event.preview + "\n[detail omitted by memory budget]";
         entry.detail.event.truncated = true;
         entry.bytes = encoder.encode(printable(entry.detail)).length;
@@ -247,6 +256,7 @@ export class CodexNormalizer {
       scope, forms: new Set(), text: "", phase: "", lastLine: line, bytes: 0, itemKeys: new Set(),
     };
     entry.detail.output = projected.value;
+    if (this.contextModel) entry.detail.event.model = this.contextModel;
     entry.detail.event.truncated = projected.truncated || undefined;
     this.entries.push(entry); this.active.add(entry); this.dirty.add(entry); this.attach(entry, record, line, recordType);
     return entry;
@@ -261,7 +271,27 @@ export class CodexNormalizer {
     }
     entry.detail.event.truncated ||= projected.truncated || undefined;
     if (projected.omitted) this.note("Encrypted or opaque payloads omitted: raw contains a bounded readable projection, not the complete source record");
+    this.recordMetadata(entry, record, recordType);
     entry.lastLine = Math.max(entry.lastLine, line); this.dirty.add(entry);
+  }
+  /** 展示层只接收已记录的结构信息；不补造工具schema或模型请求。 */
+  private recordMetadata(entry: Entry, record: unknown, recordType: string): void {
+    const source = row(record); const payload = row(source.payload ?? source);
+    const item = Object.keys(row(payload.item)).length ? row(payload.item) : payload;
+    const subtype = typeName(item.type);
+    const sourceType = recordType + (subtype ? ":" + subtype : "");
+    entry.detail.event.sourceTypes = [...new Set([...(entry.detail.event.sourceTypes ?? []), sourceType])].slice(0, 16);
+    const channel = first(item.channel, item.phase, payload.channel, payload.phase);
+    if (channel) entry.detail.event.channel = clip(channel, 512).text;
+    const metadata = entry.detail.metadata ??= {};
+    for (const key of ["role", "phase", "channel", "id", "item_id", "namespace"]) {
+      if (typeof item[key] === "string") metadata[key] = clip(item[key] as string, 512).text;
+    }
+    if (typeof item.arguments === "string") metadata.argumentEncoding = "json-string";
+    else if (typeName(item.type) === "custom_tool_call") metadata.argumentEncoding = "custom-input";
+    const schema = item.tool_schema ?? item.schema ?? row(item.invocation).schema;
+    if (schema !== undefined) metadata.schema = project(schema).value;
+    if (!Object.keys(metadata).length) delete entry.detail.metadata;
   }
   private setValue(entry: Entry, field: "input" | "output", value: unknown): void {
     const projected = project(value); entry.detail[field] = projected.value; this.dirty.add(entry);
@@ -271,7 +301,7 @@ export class CodexNormalizer {
   private message(scope: Scope, payload: Row, source: unknown, line: number, form: string, timestamp: string, kind: string): boolean {
     let role: TraceKind | undefined; let content = "";
     if (["user_message", "agent_message", "assistant_message", "message"].includes(kind)) {
-      role = kind === "user_message" || payload.role === "user" ? "user" : kind === "agent_message" || kind === "assistant_message" || payload.role === "assistant" ? "assistant" : undefined;
+      role = kind === "user_message" || payload.role === "user" ? "user" : kind === "agent_message" || kind === "assistant_message" || payload.role === "assistant" ? "assistant" : payload.role === "system" ? "system" : payload.role === "developer" ? "context" : undefined;
       content = first(payload.message, payload.text) || textContent(payload.content);
     } else if (["reasoning", "agent_reasoning", "reasoning_summary"].includes(kind)) {
       role = "reasoning"; content = first(payload.text, payload.message) || textContent(payload.summary) || textContent(payload.content);
@@ -289,7 +319,8 @@ export class CodexNormalizer {
     // 无显式 item ID 时，只合并临近、文本完全相同且来源互补的镜像；同源重复消息不折叠。
     existing ??= [...this.entries].reverse().find(e => e.scope === scope && e.detail.event.kind === role && e.text === fingerprint && (!itemId || !e.itemId || itemId === e.itemId) && (!e.phase || !phase || e.phase === phase) && !e.forms.has(representation) && Math.abs(line - e.lastLine) <= 4 && (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000));
     if (existing) { this.attach(existing, source, line, form.split(":")[0]!); existing.forms.add(representation); if (itemId) { this.itemIds.set(itemKey, existing); existing.itemKeys.add(itemKey); existing.itemId = itemId; } return true; }
-    const e = this.add(scope, role, role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : "助手回复", content, source, line, form.split(":")[0]!, timestamp);
+    const title = role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : role === "system" ? "系统消息" : role === "context" ? "开发者消息" : "助手回复";
+    const e = this.add(scope, role, title, content, source, line, form.split(":")[0]!, timestamp);
     e.text = fingerprint; e.phase = phase; e.forms.add(representation);
     if (itemId) { this.itemIds.set(itemKey, e); e.itemKeys.add(itemKey); e.itemId = itemId; }
     return true;

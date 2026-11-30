@@ -16,7 +16,11 @@ await mkdir(path.join(marketplace, ".agents", "plugins"), { recursive: true });
 for (const file of ["server.mjs", "viewer.html", "THIRD_PARTY_LICENSES.txt"]) {
   await copyFile(path.join(root, "dist", file), path.join(plugin, "dist", file));
 }
-for (const file of ["LICENSE", "README.md", "README.en.md", "THIRD_PARTY_NOTICES.md"]) await copyFile(path.join(root, file), path.join(plugin, file));
+for (const file of ["LICENSE", "README.md", "README.en.md", "THIRD_PARTY_NOTICES.md", "docs/USAGE.md", "docs/DEVELOPMENT.md", "docs/media/demo-timeline.png", "docs/media/demo-details.png"]) {
+  const target = path.join(plugin, file);
+  await mkdir(path.dirname(target), { recursive: true });
+  await copyFile(path.join(root, file), target);
+}
 await copyFile(path.join(root, ".codex-plugin", "plugin.json"), path.join(plugin, ".codex-plugin", "plugin.json"));
 const mcp = JSON.parse(await readFile(path.join(root, ".mcp.json"), "utf8"));
 // GUI应用的PATH可能不含nvm/brew；安装副本使用执行安装命令的真实Node路径。
@@ -35,6 +39,6 @@ if (!prepareOnly) {
       throw new Error("Codex CLI安装未完成。确认 codex --version 可用后重试；生成的本地安装包已保留。");
     }
   }
-  console.log("插件已安装。当前任务结束后，重启ChatGPT桌面应用，在聊天面板入口中选择“执行轨迹”。");
+  console.log("插件已安装。待其他运行中的任务结束后，再重启桌面，在聊天面板入口中选择“执行轨迹”。");
   console.log("首次安装的宿主入口是否可热更新取决于桌面版本；安装成功不代表原生入口已人工验收。");
 } else console.log("仅准备安装包，没有修改 Codex 插件设置。");

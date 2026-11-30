@@ -252,3 +252,23 @@ test("缺失、错误类型、损坏、未完成或超限 metadata 均拒绝绑�
     await assert.rejects(repository.resolve(A), value.error);
   }
 });
+
+
+test("会话标题索引仅改善显示，身份与来源仍来自验证后的metadata", async t => {
+  const f = await fixture(t);
+  await writeFile(f.path(A), header(A) + message("Synthetic prompt"));
+  await writeFile(join(f.home, "session_index.jsonl"), json({ id: A, thread_name: "旧标题" }) + json({ id: B, thread_name: "其他聊天" }) + json({ id: A, thread_name: "真实选择的合成聊天" }));
+  const timeline = await f.service.readTimeline(A);
+  assert.equal(timeline.session.id, A);
+  assert.equal(timeline.session.title, "真实选择的合成聊天");
+  assert.deepEqual(timeline.events.filter(event => event.kind === "user").map(event => event.preview), ["Synthetic prompt"]);
+  assert.equal((await f.repository.listSessions())[0].id, A);
+});
+
+test("标题索引缺失仍可显示已保存模型，模型来源为最近上下文而非猜测", async t => {
+  const f = await fixture(t);
+  await writeFile(f.path(A), header(A) + json({ type: "turn_context", payload: { model: "synthetic-context-model" } }) + message("Synthetic prompt"));
+  const timeline = await f.service.readTimeline(A);
+  assert.equal(timeline.session.title, A);
+  assert.equal(timeline.session.model, "synthetic-context-model");
+});

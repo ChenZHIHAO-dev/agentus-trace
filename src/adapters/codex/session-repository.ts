@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { open, readdir, realpath, stat, lstat } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
@@ -45,7 +45,7 @@ function freshCursor(): SessionCursor {
     tail: Buffer.alloc(0), discarding: false, modified: 0, changedAt: 0, generation: 0, initialized: false, diagnostics: [] };
 }
 
-/** DAO 只定位与读取 sessions/archived_sessions，不打开认证、配置或原始 SQLite。 */
+/** DAO读取history与可选会话标题索引；不打开认证、配置或原始SQLite。 */
 export class CodexSessionRepository {
   readonly home: string;
   private readonly roots: string[];
@@ -54,6 +54,8 @@ export class CodexSessionRepository {
   private indexed = false;
   private scan?: Promise<void>;
   private headers = new Map<string, SessionSummary>();
+  private titles = new Map<string, string>();
+  private titlesCheckedAt = 0;
   private counters: RepositoryStats = { scans: 0, payloadBytesRead: 0, verificationBytesRead: 0, decompressedBytesRead: 0 };
 
   constructor(home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
@@ -142,13 +144,42 @@ export class CodexSessionRepository {
     return Buffer.concat(parts, length);
   }
 
+  /** 标题只用于辨认，绝不参与身份绑定；索引缺失仍可按已验证ID读取。 */
+  private async displayTitle(id: string, fallback: string): Promise<string> {
+    if (Date.now() - this.titlesCheckedAt >= INDEX_TTL_MS) {
+      this.titlesCheckedAt = Date.now();
+      this.titles.clear();
+      const indexPath = join(this.home, "session_index.jsonl");
+      let handle;
+      try {
+        if ((await lstat(indexPath)).isSymbolicLink()) return fallback;
+        handle = await open(indexPath, "r");
+        const info = await handle.stat();
+        const length = Math.min(info.size, MAX_LINE_BYTES);
+        const offset = info.size - length;
+        const buffer = Buffer.alloc(length);
+        const { bytesRead } = await handle.read(buffer, 0, length, offset);
+        const value = buffer.subarray(0, bytesRead);
+        const start = offset ? value.indexOf(10) + 1 : 0;
+        for (const line of value.subarray(start).toString("utf8").split("\n").slice(-2_000)) {
+          try {
+            const record = object(JSON.parse(line));
+            if (text(record.id) && text(record.thread_name)) this.titles.set(text(record.id), text(record.thread_name).slice(0, 512));
+          } catch { /* 索引追加时末行可能尚未写完，标题不影响读取。 */ }
+        }
+      } catch { /* 可选标题索引不存在时保留session_meta标题。 */ }
+      finally { await handle?.close(); }
+    }
+    return this.titles.get(id) || fallback;
+  }
+
   private async summary(id: string, source: Source): Promise<SessionSummary> {
     const info = await stat(source.path);
     const key = source.path + ":" + identity(info);
     const cached = this.headers.get(key);
     if (cached) {
       this.headers.delete(key); this.headers.set(key, cached);
-      return { ...cached, updatedAt: info.mtime.toISOString() };
+      return { ...cached, title: await this.displayTitle(id, cached.title), updatedAt: info.mtime.toISOString() };
     }
     // 列表最多解读 30 个候选首条记录；长头流式读取，上限与正文单行一致。
     const safe = await this.checkedPath(source.path);
@@ -174,7 +205,7 @@ export class CodexSessionRepository {
     };
     this.headers.set(key, value);
     while (this.headers.size > MAX_HEADERS) this.headers.delete(this.headers.keys().next().value!);
-    return { ...value };
+    return { ...value, title: await this.displayTitle(id, value.title) };
   }
 
   async listSessions(limit = 30): Promise<SessionSummary[]> {

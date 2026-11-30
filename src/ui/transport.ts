@@ -1,4 +1,4 @@
-import { App } from "@modelcontextprotocol/ext-apps";
+import { App, applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from "@modelcontextprotocol/ext-apps";
 import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO } from "../core/contracts.js";
 
 function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredContent?: unknown }): T {
@@ -11,7 +11,7 @@ function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredCon
 }
 
 export class NativeTraceClient implements TraceClient {
-  private readonly app = new App({ name: "Agentus Trace", version: "0.1.0" });
+  private readonly app = new App({ name: "Agentus Trace", version: "0.1.1" });
   private token = "";
   private initial?: BootstrapDTO;
   private disposed = false;
@@ -30,13 +30,17 @@ export class NativeTraceClient implements TraceClient {
       }
     };
     this.app.addEventListener("hostcontextchanged", context => {
-      if (context.theme) document.documentElement.dataset.theme = context.theme;
+      if (context.theme) applyDocumentTheme(context.theme);
+      if (context.styles?.variables) applyHostStyleVariables(context.styles.variables);
+      if (context.styles?.css?.fonts) applyHostFonts(context.styles.css.fonts);
     });
     this.app.onteardown = async () => { this.closeView?.(); this.disposed = true; return {}; };
     this.ready = (async () => {
       await this.app.connect();
-      const theme = this.app.getHostContext()?.theme;
-      if (theme) document.documentElement.dataset.theme = theme;
+      const context = this.app.getHostContext();
+      if (context?.theme) applyDocumentTheme(context.theme);
+      if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables);
+      if (context?.styles?.css?.fonts) applyHostFonts(context.styles.css.fonts);
       // 有些宿主只发送资源，不转发首次工具结果；在UI桥上直接调用，不经过模型。
       await Promise.race([initialResult, new Promise(resolve => setTimeout(resolve, 600))]);
       if (!this.token) {

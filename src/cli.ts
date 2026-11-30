@@ -15,7 +15,7 @@ async function main(): Promise<void> {
     help: { type: "boolean", short: "h", default: false },
   } });
   if (values.help) {
-    console.log("Agentus Trace 0.1.0\n\n默认：MCP stdio 插件服务\n--preview        启动本地预览\n--demo           使用合成演示数据\n--session <id>   预览指定聊天\n--home <path>    指定 Codex 数据目录\n--port <port>    预览端口（默认 4617；0 为自动分配）");
+    console.log("Agentus Trace 0.1.1\n\n默认：MCP stdio 插件服务\n--preview        启动本地预览\n--demo           使用合成演示数据\n--session <id>   预览指定聊天\n--home <path>    指定 Codex 数据目录\n--port <port>    预览端口（默认 4617；0 为自动分配）");
     return;
   }
   const reader = values.demo ? new DemoReader() : new TraceService(new CodexSessionRepository(values.home));
@@ -26,7 +26,8 @@ async function main(): Promise<void> {
     const preview = await startPreviewServer(reader, html, { port, demo: values.demo, sessionId: values.session });
     console.log("Agentus Trace " + (values.demo ? "合成演示" : "本地预览"));
     console.log(preview.url);
-    console.log("仅监听 127.0.0.1；按 Ctrl+C 停止。此页面不是原生插件入口验证。");
+    console.log(values.demo ? "固定合成示例：未读取或监视任何真实聊天。" : "手动预览指定记录：不会跟随桌面当前选中的聊天。");
+    console.log("仅监听 127.0.0.1；按 Ctrl+C 停止。原生插件请从聊天的会话视图/插件入口打开。");
     const stop = () => { preview.server.close(); reader.dispose(); process.exit(0); };
     process.once("SIGINT", stop); process.once("SIGTERM", stop);
   } else {

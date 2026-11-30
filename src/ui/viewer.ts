@@ -1,6 +1,6 @@
 import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind } from "../core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, MAX_VISIBLE_EVENTS } from "./view-model.js";
-import type { KindFilter } from "./view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS } from "./view-model.js";
+import type { KindFilter, OverviewLayout } from "./view-model.js";
 
 interface ReadingState {
   session: SessionSummary;
@@ -12,11 +12,14 @@ interface ReadingState {
   hasMore: boolean;
   nextBefore?: number;
   diagnostics: string[];
-  expanded: Set<string>;
+  collapsed: Set<string>;
+  layout: OverviewLayout;
+  tab: string;
   query: string;
   filter: KindFilter;
   view: "ledger" | "parallel";
   follow: boolean;
+  paused: boolean;
   scrollTop: number;
   loaded: boolean;
   observedAt?: number;
@@ -44,6 +47,26 @@ function action(label: string, handler: () => void, className = "at-button"): HT
   node.addEventListener("click", handler);
   return node;
 }
+/** 中性线性图标；颜色、大小和按钮交互沿用宿主样式。 */
+function icon(name: string): SVGSVGElement {
+  const paths: Record<string, string> = {
+    search: "M21 21l-4.5-4.5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z",
+    clock: "M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+    columns: "M8 4v16M16 4v16M4 4h16v16H4Z",
+    list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+    lanes: "M3 6h9M8 12h13M3 18h13",
+    fold: "M5 4l7 6 7-6M5 20l7-6 7 6",
+    pause: "M8 5v14M16 5v14",
+    play: "m8 5 11 7-11 7Z",
+    latest: "M12 4v13m-5-5 5 5 5-5M5 21h14",
+    close: "m6 6 12 12M6 18 18 6",
+    copy: "M9 4h11v13H9ZM4 8v13h11",
+    "chevron-left": "m15 5-7 7 7 7", "chevron-right": "m9 5 7 7-7 7", "chevron-down": "m5 9 7 7 7-7",
+  };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.7"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true"); svg.classList.add("at-icon");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", paths[name] || paths.list!); svg.append(path); return svg;
+}
 function clock(value: string | number, seconds = true): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "时间未记录" : date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hour12: false });
@@ -60,6 +83,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   let disposed = false;
   let epoch = 0;
   let activeId = "";
+  let rootId = "";
+  const explicitChildren = new Set<string>();
   let sessions: SessionSummary[] = [];
   let programmaticScroll = false;
   const states = new Map<string, ReadingState>();
@@ -74,80 +99,74 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const shell = element("main", "at-shell");
   const header = element("header", "at-header");
   const identity = element("div", "at-identity");
-  const brand = element("div", "at-brand", "Agentus Trace");
-  const mode = element("span", "at-mode");
-  brand.append(mode);
   const title = element("h1", "at-title", "执行轨迹");
-  const project = element("div", "at-project", "正在绑定当前聊天…");
-  identity.append(brand, title, project);
-  const controls = element("div", "at-header-controls");
-  const followButton = action("暂停跟随", toggleFollow, "at-button at-follow");
+  const chatTitle = element("span", "at-chat-title", "正在绑定当前聊天…");
+  identity.append(title, chatTitle);
+  const controls = element("div", "at-controls");
+  const followButton = action("暂停刷新", toggleFollow, "at-button at-follow");
   const latestButton = action("回到最新", goLatest, "at-button at-latest");
   const sessionSelect = element("select", "at-session-select");
-  sessionSelect.setAttribute("aria-label", "选择本地会话");
+  sessionSelect.setAttribute("aria-label", "手动选择本地会话");
   sessionSelect.hidden = true;
-  sessionSelect.addEventListener("change", () => activate(sessionSelect.value));
-  controls.append(sessionSelect, followButton, latestButton);
+  sessionSelect.addEventListener("change", () => { rootId = sessionSelect.value; explicitChildren.clear(); activate(rootId); });
+  const backButton = action("返回主聊天", () => activate(rootId), "at-button at-back"); backButton.prepend(icon("chevron-left")); backButton.hidden = true;
+  controls.append(backButton, sessionSelect, followButton, latestButton);
   header.append(identity, controls);
 
+  const source = element("div", "at-source");
+  const sourceLabel = element("span", "at-source-label", "等待宿主提供当前聊天身份");
+  const sourceId = action("", () => { if (activeId) void copy(activeId, sourceId); }, "at-source-id");
+  sourceId.title = "复制所查看聊天的完整 ID";
+  source.append(sourceLabel, sourceId);
   const toolbar = element("div", "at-toolbar");
-  const searchWrap = element("label", "at-search");
-  searchWrap.append(element("span", "at-search-symbol", "⌕"));
+  const layouts = element("div", "at-layouts");
+  layouts.setAttribute("role", "group");
+  layouts.setAttribute("aria-label", "概览排列方式");
+  const layoutButtons = new Map<OverviewLayout, HTMLButtonElement>();
+  for (const [value, label, shape] of [["time", "时间", "clock"], ["turn", "轮次", "columns"], ["call", "调用", "list"]] as const) {
+    const button = action(label, () => { const state = current(); if (state) { state.layout = value; renderOverview(); updateChrome(); } }, "at-toolbar-button");
+    button.prepend(icon(shape)); layouts.append(button); layoutButtons.set(value, button);
+  }
+  const viewButton = action("参与者", () => { const state = current(); if (state) { state.view = state.view === "parallel" ? "ledger" : "parallel"; renderContent(); } }, "at-toolbar-button at-view-button");
+  viewButton.prepend(icon("lanes"));
+  const foldButton = action("折叠轮次", () => {
+    const state = current(); if (!state) return;
+    const turns = groupTurns(state.events);
+    const all = turns.every(turn => state.collapsed.has(turn.id));
+    state.collapsed = all ? new Set() : new Set(turns.map(turn => turn.id));
+    renderContent();
+  }, "at-toolbar-button at-fold-button");
+  foldButton.prepend(icon("fold"));
+  const searchWrap = element("label", "at-search"); searchWrap.append(icon("search"));
   const search = element("input");
-  search.type = "search";
-  search.placeholder = "搜索当前已加载的记录";
+  search.type = "search"; search.placeholder = "搜索已加载记录";
   search.setAttribute("aria-label", "搜索当前已加载的记录");
   search.addEventListener("input", () => {
     if (queryTimer) clearTimeout(queryTimer);
-    queryTimer = setTimeout(() => {
-      const state = current();
-      if (!state) return;
-      state.query = search.value;
-      state.follow = false;
-      state.scrollTop = 0;
-      renderContent();
-    }, 120);
+    queryTimer = setTimeout(() => { const state = current(); if (state) { state.query = search.value; state.follow = false; state.scrollTop = 0; renderContent(); } }, 120);
   });
   searchWrap.append(search);
-  const filter = element("select", "at-filter");
-  filter.setAttribute("aria-label", "筛选记录类型");
+  const filter = element("select", "at-filter"); filter.setAttribute("aria-label", "筛选记录类型");
   for (const [value, label] of [["all", "全部类型"], ...Object.entries(KIND_LABELS)]) {
-    const option = element("option", "", label);
-    option.value = value;
-    filter.append(option);
+    const option = element("option", "", label); option.value = value; filter.append(option);
   }
-  filter.addEventListener("change", () => {
-    const state = current();
-    if (!state) return;
-    state.filter = filter.value as KindFilter;
-    state.follow = false;
-    state.scrollTop = 0;
-    renderContent();
-  });
-  const viewSwitch = element("div", "at-view-switch");
-  viewSwitch.setAttribute("role", "group");
-  viewSwitch.setAttribute("aria-label", "轨迹视图");
-  const ledgerButton = action("事件", () => setView("ledger"), "at-view-button");
-  const parallelButton = action("并行", () => setView("parallel"), "at-view-button");
-  viewSwitch.append(ledgerButton, parallelButton);
-  toolbar.append(searchWrap, filter, viewSwitch);
-
-  const banner = element("div", "at-banner");
-  banner.hidden = true;
-  banner.setAttribute("role", "status");
+  filter.addEventListener("change", () => { const state = current(); if (state) { state.filter = filter.value as KindFilter; state.follow = false; state.scrollTop = 0; renderContent(); } });
+  toolbar.append(layouts, viewButton, foldButton, searchWrap, filter);
+  const overview = element("section", "at-overview"); overview.setAttribute("aria-label", "输入、模型、工具轨迹概览");
+  const banner = element("div", "at-banner"); banner.hidden = true; banner.setAttribute("role", "status");
   const status = element("div", "at-statusbar");
-  const statusText = element("span", "at-status-text");
-  const statusTime = element("span", "at-status-time");
+  const statusText = element("span", "at-status-text"), statusTime = element("span", "at-status-time");
   status.append(statusText, statusTime);
-  const viewport = element("div", "at-viewport");
-  viewport.setAttribute("aria-label", "会话执行记录");
-  viewport.tabIndex = 0;
-  const content = element("div", "at-content");
-  viewport.append(content);
+  const workspace = element("div", "at-workspace");
+  const viewport = element("div", "at-viewport"); viewport.setAttribute("aria-label", "会话执行记录"); viewport.tabIndex = 0;
+  const content = element("div", "at-content"); viewport.append(content);
   viewport.addEventListener("scroll", onScroll, { passive: true });
+  const inspector = element("aside", "at-inspector"); inspector.hidden = true; inspector.setAttribute("aria-label", "所选记录详情");
+  inspector.addEventListener("keydown", event => { if (event.key === "Escape") closeInspector(); });
+  workspace.append(viewport, inspector);
   const footer = element("footer", "at-footer");
-  footer.append(element("span", "", "只读记录"), element("span", "at-footer-hint", "公开推理摘要不代表完整内部思维"));
-  shell.append(header, toolbar, banner, status, viewport, footer);
+  footer.append(element("span", "", "只读本地记录"), element("span", "", "轮次按当前窗口编号 · 公开推理摘要仅展示已保存内容"));
+  shell.append(header, source, toolbar, overview, banner, status, workspace, footer);
   root.replaceChildren(shell);
 
   function current(): ReadingState | undefined { return states.get(activeId); }
@@ -164,38 +183,32 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   function updateChrome(): void {
     const state = current();
-    mode.textContent = bootstrap?.mode === "demo" ? "合成演示" : bootstrap?.mode === "preview" ? "本地预览" : "当前聊天";
-    title.textContent = state?.session.title || "执行轨迹";
-    title.title = title.textContent;
-    project.textContent = state ? state.session.cwd || "未记录项目目录" : "等待宿主提供当前聊天身份";
-    project.title = state ? `${state.session.cwd}\n会话 ${state.session.id}${state.session.model ? `\n模型 ${state.session.model}` : ""}` : "";
-    followButton.textContent = state?.follow ? "暂停跟随" : "继续跟随";
-    followButton.setAttribute("aria-pressed", String(state?.follow ?? false));
-    followButton.disabled = !state;
-    latestButton.disabled = !state;
-    search.disabled = !state;
-    filter.disabled = !state;
-    ledgerButton.setAttribute("aria-pressed", String(state?.view !== "parallel"));
-    parallelButton.setAttribute("aria-pressed", String(state?.view === "parallel"));
+    chatTitle.textContent = state?.session.title || "执行轨迹";
+    chatTitle.title = `${state?.session.cwd || ""}\n${state?.session.title || ""}`;
+    source.dataset.mode = bootstrap?.mode || "pending";
+    sourceLabel.textContent = bootstrap?.mode === "demo" ? "固定合成示例，未读取或监视你的聊天" : bootstrap?.mode === "preview" ? "手动选择记录，不会跟随 Codex 当前聊天" : state ? "已绑定当前聊天" : "等待宿主提供当前聊天身份";
+    const viewingChild = Boolean(rootId && activeId !== rootId);
+    if (viewingChild) sourceLabel.textContent = bootstrap?.mode === "native" ? `主聊天已绑定（${rootId.slice(0, 8)}），正在查看关联子 Agent` : bootstrap?.mode === "demo" ? "固定合成示例中的子 Agent，未监视真实聊天" : "手动记录的关联子 Agent，不会跟随 Codex 当前聊天";
+    backButton.hidden = !viewingChild;
+    sourceId.textContent = state ? state.session.id : "";
+    sourceId.title = `复制所查看聊天的完整 ID：${activeId}${viewingChild ? "\n主聊天 ID：" + rootId : ""}`;
+    sourceId.hidden = !state;
+    followButton.replaceChildren(icon(state?.paused ? "play" : "pause"), document.createTextNode(state?.paused ? "继续刷新" : "暂停刷新"));
+    latestButton.replaceChildren(icon("latest"), document.createTextNode("回到最新"));
+    followButton.setAttribute("aria-pressed", String(state ? !state.paused : false));
+    followButton.disabled = latestButton.disabled = search.disabled = filter.disabled = !state;
+    viewButton.setAttribute("aria-pressed", String(state?.view === "parallel"));
+    for (const [layout, button] of layoutButtons) button.setAttribute("aria-pressed", String(state?.layout === layout));
     const visible = state ? filterEvents(state.events, state.query, state.filter).length : 0;
-    const latest = state?.events.at(-1);
-    statusText.replaceChildren();
-    const followStatus = element("span", `at-live-label${state?.follow && !document.hidden ? " is-live" : ""}`, document.hidden ? "面板已隐藏" : state?.follow ? "正在跟随" : "已暂停刷新");
-    statusText.append(followStatus, element("span", "", state ? `${visible} / ${state.total} 条记录` : "尚未载入记录"));
-    if (latest) statusText.append(element("span", "at-last-status", `最近记录：${STATUS_LABELS[latest.status]}`));
+    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "实时更新，固定阅读位置"), element("span", "", state ? `${visible} / ${state.total} 条` : "尚未载入记录"));
+    if (state?.session.model) statusText.append(element("span", "at-model-label", state.session.model));
     statusTime.textContent = state?.observedAt ? `读取于 ${clock(state.observedAt)}` : "";
     viewport.setAttribute("aria-busy", String(timelinePending.has(epoch)));
-    const earlierButton = content.querySelector<HTMLButtonElement>(".at-earlier");
-    if (earlierButton) earlierButton.disabled = timelinePending.has(epoch);
+    const earlier = content.querySelector<HTMLButtonElement>(".at-earlier"); if (earlier) earlier.disabled = timelinePending.has(epoch);
+    const turns = state ? groupTurns(state.events) : [];
+    foldButton.lastChild!.textContent = turns.length && turns.every(turn => state?.collapsed.has(turn.id)) ? "展开轮次" : "折叠轮次";
   }
 
-  function setView(view: ReadingState["view"]): void {
-    const state = current();
-    if (!state) return;
-    state.view = view;
-    state.scrollTop = 0;
-    renderContent();
-  }
   function onScroll(): void {
     const state = current();
     if (!state) return;
@@ -214,29 +227,33 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   function toggleFollow(): void {
     const state = current();
     if (!state) return;
-    if (state.follow) { state.follow = false; updateChrome(); }
-    else goLatest();
+    state.paused = !state.paused;
+    updateChrome();
+    if (!state.paused) void loadTimeline("latest", true);
   }
   function goLatest(): void {
     const state = current();
     if (!state) return;
     state.follow = true;
+    state.paused = false;
     updateChrome();
     moveScroll(viewport.scrollHeight);
     void loadTimeline("latest", true);
   }
 
   function activate(id: string): void {
-    if (!bootstrap || (!bootstrap.canSelectSession && id !== bootstrap.session?.id)) return;
+    if (!bootstrap || (!bootstrap.canSelectSession && id !== rootId && !explicitChildren.has(id))) return;
     if (queryTimer) clearTimeout(queryTimer);
     if (current()) current()!.scrollTop = viewport.scrollTop;
-    const session = sessions.find(item => item.id === id) ?? (bootstrap.session?.id === id ? bootstrap.session : undefined);
+    const session = sessions.find(item => item.id === id) ?? (bootstrap.session?.id === id ? bootstrap.session : undefined)
+      ?? (explicitChildren.has(id) ? { id, title: "关联子 Agent", cwd: "", startedAt: "", updatedAt: "" } : undefined);
     if (!session) return;
     epoch++;
     activeId = id;
+    if (!sessions.some(session => session.id === id)) sessions.push(session);
     let state = states.get(id);
     if (!state) {
-      state = { session, events: [], total: 0, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], expanded: new Set(), query: "", filter: "all", view: "ledger", follow: true, scrollTop: 0, loaded: false };
+      state = { session, events: [], total: 0, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), layout: "time", tab: "overview", query: "", filter: "all", view: "ledger", follow: true, paused: false, scrollTop: 0, loaded: false };
       states.set(id, state);
     } else { states.delete(id); states.set(id, state); }
     // 阅读状态与详情都使用有界缓存，避免打开大量历史聊天后常驻增长。
@@ -246,13 +263,13 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     sessionSelect.value = id;
     clearError();
     renderContent();
-    if (!state.loaded || state.follow) void loadTimeline("latest", true);
+    if (!state.loaded || !state.paused) void loadTimeline("latest", true);
     else ensureDetails();
   }
 
   async function loadTimeline(edge: "latest" | "older", explicit = false): Promise<void> {
     const state = current();
-    if (disposed || !state || document.hidden || (!explicit && !state.follow) || timelinePending.has(epoch)) return;
+    if (disposed || !state || document.hidden || (!explicit && state.paused) || timelinePending.has(epoch)) return;
     const token = epoch, id = activeId;
     timelinePending.add(token);
     updateChrome();
@@ -272,7 +289,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         state.hasMore = false;
         state.nextBefore = undefined;
         state.diagnostics = [];
-        state.expanded.clear();
+        state.collapsed.clear();
         state.selectedId = undefined;
         state.scrollTop = 0;
         invalidateSessionDetails(id);
@@ -292,10 +309,16 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       state.observedAt = Date.now();
       clearError();
       if (changed) {
-        state.events = transition.events;
+        // 观察详情或阅读旧窗口时仅原位更新，不让实时刷新带走当前阅读位置。
+        if (edge === "older" || state.follow || !state.loaded) {
+          state.events = transition.events;
+          state.hasMore = data.hasMore;
+          state.nextBefore = data.nextBefore;
+        } else {
+          const updates = new Map(data.events.map(event => [event.id, event]));
+          state.events = state.events.map(event => updates.get(event.id) ?? event);
+        }
         state.revision = data.revision;
-        state.hasMore = data.hasMore;
-        state.nextBefore = data.nextBefore;
         state.diagnostics = data.diagnostics;
         state.loaded = true;
         renderContent(edge === "older");
@@ -308,196 +331,225 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
   }
 
+  function renderOverview(): void {
+    const state = current(); overview.replaceChildren();
+    if (!state?.loaded || !state.events.length) { overview.append(element("p", "at-overview-empty", "记录载入后显示输入、模型与工具的轨迹概览")); return; }
+    const items = overviewItems(state.events, state.layout);
+    for (const [kind, label] of [["input", "输入"], ["model", "模型"], ["tool", "工具"]] as const) {
+      const lane = element("div", "at-overview-lane"); lane.append(element("span", "at-overview-label", label));
+      const track = element("div", "at-overview-track");
+      for (const item of items.filter(item => item.lane === kind)) {
+        const bar = action("", () => selectEvent(item.event, true), `at-overview-mark at-overview-${kind}${item.point ? " is-point" : ""}${state.selectedId === item.event.id ? " is-selected" : ""}${item.event.status === "failed" ? " is-failed" : ""}`);
+        bar.style.left = `${item.left}%`; if (!item.point) bar.style.width = `${Math.max(0, item.width)}%`;
+        bar.title = `${KIND_LABELS[item.event.kind]}：${item.event.toolName || item.event.title}\n${item.event.preview.slice(0, 120)}\n${clock(item.event.timestamp)} · ${formatDuration(eventSpan(item.event)?.durationMs)}`;
+        bar.setAttribute("aria-label", bar.title); bar.dataset.eventId = item.event.id; track.append(bar);
+      }
+      lane.append(track); overview.append(lane);
+    }
+    const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按当前窗口中的轮次均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
+    overview.append(element("div", "at-overview-caption", label));
+  }
+
   function renderContent(prepend = false): void {
     const state = current();
     const oldTop = viewport.scrollTop, oldHeight = viewport.scrollHeight;
-    const focused = document.activeElement instanceof HTMLElement && content.contains(document.activeElement) ? document.activeElement : undefined;
-    const focusedId = focused?.closest<HTMLElement>("[data-event-id]")?.dataset.eventId;
-    const focusedOnSpan = focused?.classList.contains("at-span") ?? false;
-    updateChrome();
-    content.replaceChildren();
-    if (!state) {
-      content.append(empty("尚未绑定当前聊天", "请从 Codex 当前聊天的执行轨迹入口打开面板。"));
-      return;
-    }
-    if (!state.loaded) {
-      content.append(empty("正在读取执行记录", "数据来自本机已有会话记录。"));
-      return;
-    }
+    const focusedId = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-event-id]")?.dataset.eventId : undefined;
+    updateChrome(); renderOverview(); content.replaceChildren();
+    if (!state) { content.append(empty("尚未绑定当前聊天", "请从 Codex 当前聊天的执行轨迹入口打开面板。")); renderInspector(); return; }
+    if (!state.loaded) { content.append(empty("正在读取执行记录", "仅读取这条聊天在本机保存的记录。")); renderInspector(); return; }
     if (state.diagnostics.length) {
-      const diagnostic = element("details", "at-diagnostics");
-      diagnostic.append(element("summary", "", `${state.diagnostics.length} 项数据提示`));
-      const list = element("ul");
-      for (const item of state.diagnostics) list.append(element("li", "", item));
-      diagnostic.append(list);
-      content.append(diagnostic);
+      const diagnostic = element("details", "at-diagnostics"); diagnostic.append(element("summary", "", `${state.diagnostics.length} 项数据提示`));
+      const list = element("ul"); for (const item of state.diagnostics) list.append(element("li", "", item)); diagnostic.append(list); content.append(diagnostic);
     }
     const earlier = element("div", "at-window-control");
     if (state.hasMore) {
-      const button = action("加载更早的记录", () => { state.follow = false; updateChrome(); void loadTimeline("older", true); }, "at-button at-earlier");
-      button.disabled = timelinePending.has(epoch);
-      earlier.append(button);
-    } else earlier.append(element("span", "", "已到已记录的开始"));
-    if (state.total > state.events.length) earlier.append(element("span", "at-window-note", `当前窗口 ${state.events.length} 条，最多保留 ${MAX_VISIBLE_EVENTS} 条`));
+      const button = action("加载更早记录", () => { state.follow = false; updateChrome(); void loadTimeline("older", true); }, "at-button at-earlier");
+      button.disabled = timelinePending.has(epoch); earlier.append(button);
+    } else earlier.append(element("span", "", state.diagnostics.some(note => /3000|retention|Older events/.test(note)) ? "已到保留窗口的开始" : "已到已记录的开始"));
+    if (state.total > state.events.length) earlier.append(element("span", "", `显示 ${state.events.length} 条，界面窗口上限 ${MAX_VISIBLE_EVENTS} 条`));
     content.append(earlier);
     const events = filterEvents(state.events, state.query, state.filter);
-    if (!events.length) {
-      content.append(empty(state.events.length ? "没有匹配的记录" : "这条聊天尚无可显示记录", state.events.length ? "试试其他关键词或记录类型。搜索仅覆盖当前已加载窗口。" : "新的记录写入后会在跟随状态下显示。"));
-    } else if (state.view === "parallel") {
-      content.append(renderParallel(events));
-      const selected = events.find(event => event.id === state.selectedId);
-      if (selected) content.append(renderEvent(selected));
-    } else {
+    if (!events.length) content.append(empty(state.events.length ? "没有匹配的记录" : "尚无可显示记录", state.events.length ? "搜索仅覆盖已加载窗口，可调整筛选或加载更早记录。" : "在跟随状态下，新写入的记录会自动出现。"));
+    else if (state.view === "parallel") content.append(renderParallel(events));
+    else {
       const ledger = element("div", "at-ledger");
-      let lastTurn = "";
-      const turns = new Map<string, number>();
-      for (const event of events) {
-        if (!turns.has(event.turnId)) turns.set(event.turnId, turns.size + 1);
-        if (event.turnId !== lastTurn) {
-          const divider = element("div", "at-turn");
-          divider.append(element("span", "", event.turnId ? `回合 ${turns.get(event.turnId)}` : "会话记录"));
-          if (event.turnId) divider.title = event.turnId;
-          ledger.append(divider);
-          lastTurn = event.turnId;
-        }
-        ledger.append(renderEvent(event));
+      const numbers = new Map(groupTurns(state.events).map(turn => [turn.id, turn.number]));
+      for (const turn of groupTurns(events)) {
+        const collapsed = state.collapsed.has(turn.id) && !state.query && state.filter === "all";
+        const divider = action("", () => { if (collapsed) state.collapsed.delete(turn.id); else state.collapsed.add(turn.id); renderContent(); }, "at-turn");
+        divider.append(icon(collapsed ? "chevron-right" : "chevron-down"), element("span", "", turn.id === "__unscoped__" ? "会话上下文" : `轮次 ${numbers.get(turn.id)}`), element("span", "at-turn-count", `${turn.events.length} 条记录`));
+        divider.title = `当前加载窗口中的轮次分组；原始 turnId：${turn.id}`; divider.setAttribute("aria-expanded", String(!collapsed));
+        ledger.append(divider); if (!collapsed) for (const event of turn.events) ledger.append(renderEvent(event));
       }
       content.append(ledger);
     }
-    if (state.query || state.filter !== "all") content.append(element("p", "at-search-scope", "筛选仅覆盖当前加载的记录；已暂停自动刷新，便于阅读。"));
+    renderInspector();
     if (state.follow) moveScroll(viewport.scrollHeight);
     else moveScroll(prepend ? oldTop + viewport.scrollHeight - oldHeight : state.scrollTop);
-    if (focusedId) {
-      const candidate = [...content.querySelectorAll<HTMLElement>("[data-event-id]")].find(node => node.dataset.eventId === focusedId && node.classList.contains(focusedOnSpan ? "at-span" : "at-event"));
-      const target = focusedOnSpan ? candidate : candidate?.querySelector<HTMLButtonElement>(".at-event-trigger");
-      target?.focus({ preventScroll: true });
-    }
+    if (focusedId) [...content.querySelectorAll<HTMLButtonElement>(".at-event-trigger")].find(node => node.dataset.eventId === focusedId)?.focus({ preventScroll: true });
     ensureDetails();
   }
 
   function empty(heading: string, description: string): HTMLElement {
-    const node = element("div", "at-empty");
-    node.append(element("div", "at-empty-rule"), element("h2", "", heading), element("p", "", description));
-    return node;
+    const node = element("div", "at-empty"); node.append(element("h2", "", heading), element("p", "", description)); return node;
   }
 
   function renderEvent(event: TraceEventDTO): HTMLElement {
-    const state = current()!;
-    const row = element("article", `at-event at-kind-${event.kind} at-state-${event.status}${state.expanded.has(event.id) ? " is-expanded" : ""}`);
-    row.dataset.eventId = event.id;
-    const trigger = action("", () => toggleEvent(event), "at-event-trigger");
-    trigger.setAttribute("aria-expanded", String(state.expanded.has(event.id)));
-    const icon = element("span", "at-event-node", event.kind === "tool" ? "⌘" : event.kind === "user" ? "你" : event.kind === "reasoning" ? "思" : event.kind === "context" ? "↳" : "·");
-    icon.setAttribute("aria-hidden", "true");
-    const text = element("span", "at-event-main");
-    const meta = element("span", "at-event-meta");
-    meta.append(element("span", "at-kind", KIND_LABELS[event.kind]), element("span", "at-actor", event.actor || "未标记参与者"));
-    if (event.toolName) meta.append(element("span", "at-tool-name", event.toolName));
-    const eventTitle = element("span", "at-event-title", event.title || KIND_LABELS[event.kind]);
-    text.append(meta, eventTitle);
-    if (event.preview) text.append(element("span", "at-preview", event.preview.slice(0, 500)));
-    const timing = element("span", "at-event-timing");
-    const stamp = element("time", "at-timestamp", clock(event.timestamp));
-    stamp.dateTime = event.timestamp;
-    stamp.title = event.timestamp;
-    timing.append(stamp, element("span", `at-event-status at-status-${event.status}`, STATUS_LABELS[event.status]));
-    const span = eventSpan(event);
-    if (span?.durationMs !== undefined) timing.append(element("span", "at-duration", formatDuration(span.durationMs)));
-    if (event.truncated) text.append(element("span", "at-integrity", "记录已截断"));
-    if (event.childSessionIds?.length) text.append(element("span", "at-integrity", `关联 ${event.childSessionIds.length} 个子会话`));
-    trigger.append(icon, text, timing, element("span", "at-chevron", state.expanded.has(event.id) ? "−" : "+"));
-    row.append(trigger);
-    if (state.expanded.has(event.id)) row.append(renderDetail(event));
+    const selected = current()?.selectedId === event.id;
+    const row = action("", () => selectEvent(event), `at-event-trigger at-kind-${event.kind}${selected ? " is-selected" : ""}`);
+    row.dataset.eventId = event.id; row.setAttribute("aria-pressed", String(selected));
+    row.append(element("span", "at-kind", KIND_LABELS[event.kind]));
+    if (event.kind === "tool") row.append(element("code", "at-tool-name", event.toolName || "工具名未记录"));
+    const summary = element("span", "at-preview", event.preview || event.title);
+    summary.title = event.preview || event.title; row.append(summary);
+    if (event.actor !== "user" && event.actor !== activeId && event.actor !== "主 Agent") row.append(element("span", "at-actor", event.actor));
+    if (event.truncated) row.append(element("span", "at-truncated", "截断"));
+    const state = element("span", `at-event-status at-status-${event.status}`, STATUS_LABELS[event.status]);
+    row.append(state); const stamp = element("time", "at-event-time", clock(event.timestamp)); stamp.title = event.timestamp; row.append(stamp);
+    row.title = `${KIND_LABELS[event.kind]} · ${event.title}\n${event.preview}`;
     return row;
   }
 
-  function toggleEvent(event: TraceEventDTO): void {
-    const state = current()!;
-    state.follow = false;
-    if (state.expanded.has(event.id)) state.expanded.delete(event.id);
-    else {
-      state.expanded.add(event.id);
-      while (state.expanded.size > DETAIL_LIMIT) state.expanded.delete(state.expanded.values().next().value!);
-    }
-    state.selectedId = event.id;
-    renderContent();
+  function selectEvent(event: TraceEventDTO, reveal = false): void {
+    const state = current(); if (!state) return;
+    state.follow = false; state.selectedId = event.id; state.tab = "overview";
+    state.collapsed.delete(event.turnId || "__unscoped__"); renderContent();
+    if (reveal) [...content.querySelectorAll<HTMLElement>(".at-event-trigger")].find(node => node.dataset.eventId === event.id)?.scrollIntoView({ block: "nearest" });
+  }
+  function closeInspector(): void {
+    const state = current(); if (!state) return; state.selectedId = undefined; renderContent();
   }
 
-  function renderDetail(event: TraceEventDTO): HTMLElement {
-    const node = element("div", "at-detail");
-    const cacheKey = key(activeId, event.id);
-    const detail = details.get(cacheKey);
-    const error = detailErrors.get(cacheKey);
-    const facts = element("div", "at-detail-facts");
-    facts.append(element("span", "", event.callId ? `调用 ${event.callId}` : `记录 ${event.id}`), element("span", "", formatDuration(eventSpan(event)?.durationMs)));
-    node.append(facts);
-    if (event.childSessionIds?.length) {
-      const children = element("div", "at-child-links");
-      children.append(element("span", "", "关联子会话"));
-      for (const id of event.childSessionIds) {
-        const known = sessions.find(session => session.id === id);
-        if (bootstrap?.canSelectSession && known) children.append(action(known.agentName || known.title || id, () => activate(id), "at-child-link"));
-        else children.append(element("code", "", id));
-      }
-      node.append(children);
+  function renderInspector(): void {
+    const state = current(); const event = state?.events.find(item => item.id === state.selectedId);
+    inspector.hidden = !event; workspace.classList.toggle("has-inspector", Boolean(event));
+    inspector.replaceChildren(); if (!state || !event) return;
+    const heading = element("header", "at-inspector-header");
+    heading.append(element("span", `at-kind at-kind-${event.kind}`, KIND_LABELS[event.kind]), element("strong", "at-inspector-title", event.toolName || event.title));
+    const close = action("", closeInspector, "at-icon-button"); close.append(icon("close")); close.title = "关闭详情"; close.setAttribute("aria-label", "关闭详情"); heading.append(close); inspector.append(heading);
+    const tabs = element("div", "at-inspector-tabs"); tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "记录详情分类");
+    const options = event.kind === "tool" ? [["overview", "概述"], ["input", "参数"], ["output", "结果"], ["schema", "Schema"], ["raw", "原始"], ["timing", "计时"]] : [["overview", "概述"], ["output", "内容"], ["raw", "原始"], ["source", "来源"], ["timing", "计时"]];
+    if (!options.some(([id]) => id === state.tab)) state.tab = "overview";
+    for (const [id, label] of options) {
+      const button = action(label!, () => { state.tab = id!; renderInspector(); }, "at-inspector-tab");
+      button.setAttribute("role", "tab"); button.setAttribute("aria-selected", String(state.tab === id)); tabs.append(button);
     }
+    inspector.append(tabs);
+    const body = element("div", "at-inspector-body"); body.setAttribute("role", "tabpanel"); body.setAttribute("aria-label", options.find(([id]) => id === state.tab)![1]!); inspector.append(body);
+    const detail = details.get(key(activeId, event.id)); const error = detailErrors.get(key(activeId, event.id));
+    const facts = (pairs: Array<[string, unknown]>) => {
+      const dl = element("dl", "at-facts");
+      for (const [label, value] of pairs) { if (value === undefined || value === "") continue; dl.append(element("dt", "", label), element("dd", "", String(value))); }
+      body.append(dl);
+    };
+    const sourceFacts = () => {
+      facts([["聊天 ID", event.sessionId], ["轮次 ID", event.turnId || "未记录"], ["调用 ID", event.callId], ["Agent", event.actor], ["记录类型", event.sourceTypes?.join(" / ") || event.rawRefs.map(ref => ref.recordType).filter((value, i, all) => all.indexOf(value) === i).join(" / ")], ["原始位置", event.rawRefs.map(ref => `第 ${ref.line} 行`).join("、") || "未提供"]]);
+    };
+    if (state.tab === "timing") {
+      facts([["开始时间", event.timestamp || "未记录"], ["结束时间", event.endTime || "未记录"], ["已记录时长", formatDuration(eventSpan(event)?.durationMs)]]);
+      body.append(element("p", "at-note", "只展示记录中可验证的时间。未知时长保持未知，不把事件间的空隙当作模型思考时间。")); return;
+    }
+    if (state.tab === "source") { sourceFacts(); return; }
+    if (state.tab === "overview") {
+      facts([["状态", STATUS_LABELS[event.status]], ["通道", event.channel], ["模型", event.model], ["时长", formatDuration(eventSpan(event)?.durationMs)]]);
+      if (event.childSessionIds?.length) {
+        body.append(element("h3", "at-section-heading", "关联子会话"));
+        for (const id of event.childSessionIds) {
+          const known = sessions.find(session => session.id === id);
+          body.append(action(`查看子 Agent · ${known?.agentName || id.slice(0, 8)}`, () => { explicitChildren.add(id); activate(id); }, "at-button at-child-link"));
+        }
+      }
+      if (event.usage) body.append(payload("已记录用量", event.usage));
+      if (detail?.metadata) body.append(payload("记录元数据", detail.metadata));
+    }
+    if (event.truncated) body.append(element("p", "at-warning", "该记录有截断或省略字段，当前内容并不完整。"));
     if (!detail) {
-      node.append(element("p", "at-detail-loading", error ? `详情读取失败：${error}` : "正在按需读取详情…"));
-      if (error) node.append(action("重新读取详情", () => { detailErrors.delete(cacheKey); ensureDetails(); }, "at-button"));
-      return node;
+      body.append(element("p", "at-note", error ? `详情读取失败：${error}` : "正在按需读取详情…"));
+      if (error) body.append(action("重试读取", () => { detailErrors.delete(key(activeId, event.id)); ensureDetails(); })); return;
     }
-    if (detail.input !== undefined) node.append(payload("输入参数", detail.input, true));
-    if (detail.output !== undefined) node.append(payload("返回结果", detail.output, true));
-    if (detail.input === undefined && detail.output === undefined) node.append(payload(event.kind === "reasoning" ? "已记录的推理摘要" : "记录内容", event.preview, true));
-    const refs = element("div", "at-raw-refs", event.rawRefs.length ? event.rawRefs.map(ref => `第 ${ref.line} 行 ${ref.recordType}`).join("；") : "此事件未提供原始行引用");
-    node.append(refs, payload("原始结构", detail.raw, false));
-    return node;
+    if (state.tab === "schema") {
+      const schema = detail.metadata?.schema ?? detail.metadata?.inputSchema;
+      body.append(schema === undefined ? element("p", "at-note", detail.metadata?.schemaOmitted ? "Schema 因本地保留预算已省略。" : "这条 Codex 日志没有保存工具 Schema，无法从参数反推出原始定义。可在“原始”中查看实际保存的字段。") : payload("已记录 Schema", schema));
+    } else if (state.tab === "raw") {
+      body.append(element("p", "at-note", "以下是保留的 JSON 可读投影：加密内容、媒体负载及超出预算的内容可能已省略。"), payload("原始记录", detail.raw)); sourceFacts();
+    } else {
+      if (state.tab !== "output" && detail.input !== undefined) body.append(payload("参数", detail.input));
+      if (state.tab !== "input") {
+        if (event.kind === "tool" && detail.output === undefined) body.append(element("p", "at-note", "尚未记录工具结果。"));
+        else body.append(payload(event.kind === "tool" ? "结果" : event.kind === "reasoning" ? "公开推理摘要" : "消息内容", detail.output ?? event.preview));
+      }
+      if (state.tab === "input" && detail.input === undefined) body.append(element("p", "at-note", "未记录输入参数。"));
+      if (state.tab === "overview") {
+        const origin = element("details", "at-origin"); origin.append(element("summary", "", "来源与身份"));
+        const box = element("div"); origin.append(box); body.append(origin);
+        const previous = body.lastChild; sourceFacts(); const dl = body.lastChild; if (dl && dl !== previous) box.append(dl);
+      }
+    }
   }
 
-  function payload(label: string, value: unknown, open: boolean): HTMLElement {
-    const section = element("details", "at-payload");
-    section.open = open;
-    section.append(element("summary", "", label));
-    const text = stringify(value);
-    const pre = element("pre", "at-code");
-    const shown = text.slice(0, TEXT_LIMIT);
-    const looksLikeDiff = /^(@@|\*\*\* (Begin Patch|Update File|Add File|Delete File)|diff --git|--- |\+\+\+ )/m.test(shown);
-    if (looksLikeDiff) {
-      pre.classList.add("at-diff");
-      for (const line of shown.split("\n")) {
-        pre.append(element("span", line.startsWith("+") && !line.startsWith("+++") ? "at-diff-add" : line.startsWith("-") && !line.startsWith("---") ? "at-diff-remove" : /^(?:@@|\*\*\*|diff --git|--- |\+\+\+ )/.test(line) ? "at-diff-header" : "", line));
-      }
-    } else pre.textContent = shown;
-    section.append(pre);
-    if (text.length > TEXT_LIMIT) section.append(element("p", "at-truncation", `为保持面板轻量，此处显示前 ${TEXT_LIMIT.toLocaleString()} 个字符，原记录更长。`));
+  async function copy(text: string, button: HTMLButtonElement): Promise<void> {
+    try { await navigator.clipboard.writeText(text); button.dataset.copied = "true"; button.title = "已复制"; setTimeout(() => { if (!disposed) { delete button.dataset.copied; button.title = "复制"; } }, 1600); }
+    catch { button.title = "复制失败，请选择文本后复制"; }
+  }
+  function payload(label: string, value: unknown): HTMLElement {
+    const section = element("section", "at-payload"); const heading = element("div", "at-payload-heading"); heading.append(element("h3", "", label));
+    const text = stringify(value); const button = action("", () => { void copy(text, button); }, "at-icon-button at-copy"); button.append(icon("copy")); button.title = `复制${label}`; button.setAttribute("aria-label", button.title); heading.append(button); section.append(heading);
+    if (value !== null && typeof value === "object") section.append(jsonTree(value));
+    else {
+      const pre = element("pre", "at-code"); const shown = text.slice(0, TEXT_LIMIT);
+      if (/^(@@|\*\*\* (Begin Patch|Update File|Add File|Delete File)|diff --git|--- |\+\+\+ )/m.test(shown)) {
+        pre.classList.add("at-diff");
+        for (const line of shown.split("\n")) pre.append(element("span", line.startsWith("+") && !line.startsWith("+++") ? "at-diff-add" : line.startsWith("-") && !line.startsWith("---") ? "at-diff-remove" : /^(?:@@|\*\*\*|diff --git|--- |\+\+\+ )/.test(line) ? "at-diff-header" : "", line));
+      } else pre.textContent = shown;
+      section.append(pre);
+      if (text.length > TEXT_LIMIT) section.append(element("p", "at-note", `显示前 ${TEXT_LIMIT.toLocaleString()} 字符；复制按钮复制服务保留的完整内容。`));
+    }
     return section;
+  }
+  function jsonTree(value: unknown, name = "", depth = 0): HTMLElement {
+    if (value !== null && typeof value === "object" && depth < 8) {
+      const array = Array.isArray(value), entries = Object.entries(value);
+      const node = element("details", "at-json-node"); node.open = depth < 2;
+      node.append(element("summary", "", `${name ? name + ": " : ""}${array ? "[" : "{"} ${entries.length} ${array ? "项" : "个字段"} ${array ? "]" : "}"}`));
+      let populated = false;
+      const fill = () => {
+        if (populated || !node.open) return; populated = true;
+        const children = element("div", "at-json-children");
+        for (const [key, item] of entries.slice(0, 200)) children.append(jsonTree(item, array ? `[${key}]` : key, depth + 1));
+        if (entries.length > 200) children.append(element("p", "at-note", "此层仅呈现前200项；可复制保留的完整JSON。")); node.append(children);
+      };
+      node.addEventListener("toggle", fill); fill(); return node;
+    }
+    const node = element("div", "at-json-leaf");
+    if (name) node.append(element("span", "at-json-key", name + ": "));
+    const text = stringify(value); node.append(element("span", typeof value === "string" ? "at-json-string" : "at-json-value", text.slice(0, TEXT_LIMIT)));
+    if (text.length > TEXT_LIMIT) node.append(element("span", "at-note", " …内容已限制显示，复制可获取保留的完整值")); return node;
   }
 
   function ensureDetails(): void {
-    const state = current();
-    if (!state || disposed || document.hidden) return;
-    for (const eventId of state.expanded) {
-      const cacheKey = key(activeId, eventId);
-      if (details.has(cacheKey) || detailPending.has(cacheKey) || detailErrors.has(cacheKey) || detailPending.size >= DETAIL_LIMIT) continue;
-      const id = activeId, token = epoch, version = state.detailVersion, requestId = ++detailSerial;
-      detailPending.set(cacheKey, requestId);
-      void client.readDetail(id, eventId).then(detail => {
-        if (disposed || token !== epoch || version !== state.detailVersion || !state.expanded.has(eventId)) return;
-        if (detail.event.sessionId !== id || detail.event.id !== eventId) throw new Error("详情与所选事件不匹配。");
-        details.delete(cacheKey);
-        details.set(cacheKey, detail);
-        while (details.size > DETAIL_LIMIT) details.delete(details.keys().next().value!);
-      }).catch(error => {
-        if (!disposed && token === epoch && version === state.detailVersion && state.expanded.has(eventId)) {
-          detailErrors.set(cacheKey, message(error));
-          while (detailErrors.size > DETAIL_LIMIT) detailErrors.delete(detailErrors.keys().next().value!);
-        }
-      }).finally(() => {
-        if (detailPending.get(cacheKey) === requestId) detailPending.delete(cacheKey);
-        if (!disposed && token === epoch && !document.hidden) renderContent();
-        else if (!disposed && !document.hidden) ensureDetails();
-      });
-    }
+    const state = current(), eventId = state?.selectedId;
+    if (!state || !eventId || disposed || document.hidden) return;
+    const cacheKey = key(activeId, eventId);
+    if (details.has(cacheKey) || detailPending.has(cacheKey) || detailErrors.has(cacheKey) || detailPending.size >= DETAIL_LIMIT) return;
+    const id = activeId, token = epoch, version = state.detailVersion, requestId = ++detailSerial;
+    detailPending.set(cacheKey, requestId);
+    void client.readDetail(id, eventId).then(detail => {
+      if (disposed || token !== epoch || version !== state.detailVersion || state.selectedId !== eventId) return;
+      // 明确子任务的事件可显示在父轨迹中；事件ID必须与选中项完全一致。
+      const expected = state.events.find(item => item.id === eventId);
+      if (detail.event.id !== eventId || detail.event.sessionId !== expected?.sessionId) throw new Error("详情与所选事件不匹配。");
+      details.delete(cacheKey); details.set(cacheKey, detail);
+      state.events = state.events.map(event => event.id === eventId ? detail.event : event);
+      while (details.size > DETAIL_LIMIT) details.delete(details.keys().next().value!);
+    }).catch(error => {
+      if (!disposed && token === epoch && version === state.detailVersion && state.selectedId === eventId) {
+        detailErrors.set(cacheKey, message(error)); while (detailErrors.size > DETAIL_LIMIT) detailErrors.delete(detailErrors.keys().next().value!);
+      }
+    }).finally(() => {
+      if (detailPending.get(cacheKey) === requestId) detailPending.delete(cacheKey);
+      if (!disposed && token === epoch && !document.hidden) renderContent();
+      if (!disposed && !document.hidden) ensureDetails();
+    });
   }
 
   function renderParallel(events: TraceEventDTO[]): HTMLElement {
@@ -526,14 +578,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       const track = element("div", "at-lane-track");
       track.style.height = `${Math.max(1, lane.tracks) * 30 + 14}px`;
       for (const span of lane.items) {
-        const bar = action("", () => {
-          const state = current()!;
-          state.selectedId = span.event.id;
-          state.follow = false;
-          state.expanded.add(span.event.id);
-          while (state.expanded.size > DETAIL_LIMIT) state.expanded.delete(state.expanded.values().next().value!);
-          renderContent();
-        }, `at-span at-span-${span.event.kind} at-status-${span.event.status}${span.end === undefined ? " at-span-point" : ""}${current()!.selectedId === span.event.id ? " is-selected" : ""}`);
+        const bar = action("", () => selectEvent(span.event), `at-span at-span-${span.event.kind} at-status-${span.event.status}${span.end === undefined ? " at-span-point" : ""}${current()!.selectedId === span.event.id ? " is-selected" : ""}`);
         bar.dataset.eventId = span.event.id;
         bar.style.left = `${(span.start - min) / range * 100}%`;
         bar.style.top = `${span.track * 30 + 8}px`;
@@ -550,7 +595,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const unknown = events.length - spans.length;
     const legend = element("p", "at-timeline-legend", `横条表示已记录区间，圆点表示单点记录或时长未知。${unknown ? `另有 ${unknown} 条记录缺少有效时间。` : ""}点击步骤查看详情。`);
     area.append(legend);
-    if (!current()!.selectedId) area.append(element("p", "at-parallel-empty", "选择一个步骤，展开参数、结果和原始记录。"));
+    if (!current()!.selectedId) area.append(element("p", "at-parallel-empty", "选择步骤，在右侧查看参数、结果和原始记录。"));
     return area;
   }
 
@@ -558,12 +603,12 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!document.hidden && current()?.loaded) renderContent();
     else updateChrome();
     if (!document.hidden) {
-      if (current()?.follow) void loadTimeline("latest");
+      if (current() && !current()!.paused) void loadTimeline("latest");
       ensureDetails();
     }
   }
   document.addEventListener("visibilitychange", onVisibility);
-  const timer = setInterval(() => { if (!disposed && !document.hidden && current()?.follow) void loadTimeline("latest"); }, 1000);
+  const timer = setInterval(() => { if (!disposed && !document.hidden && current() && !current()!.paused) void loadTimeline("latest"); }, 1000);
 
   void (async () => {
     try {
@@ -582,7 +627,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         }
       } else if (initial.session) sessions = [initial.session];
       const selected = initial.session ?? (initial.canSelectSession ? sessions[0] : undefined);
-      if (selected) activate(selected.id);
+      if (selected) { rootId = selected.id; activate(selected.id); }
       else {
         updateChrome();
         content.replaceChildren(empty(initial.canSelectSession ? "没有可读取的本地会话" : "尚未获得当前聊天身份", initial.canSelectSession ? "在 Codex 创建一条聊天，再重新打开面板。" : "请从对应聊天的插件入口重新打开；面板不会猜测或展示其他会话。"));

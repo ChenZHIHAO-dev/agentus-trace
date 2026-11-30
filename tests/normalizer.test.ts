@@ -188,3 +188,53 @@ test("replayed source lines older than the retained window cannot create duplica
   n.ingest(event("future_event", { value: 1 }), 1);
   assert.deepEqual(n.snapshot().map(item => item.event.id), before);
 });
+
+
+test("saved role, channel, model and usage remain inspectable without inventing a schema", () => {
+  const parser = new CodexNormalizer("synthetic-metadata");
+  const rows = [
+    { type: "turn_context", payload: { turn_id: "t1", model: "synthetic-model" } },
+    { type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "Synthetic developer instructions" }] } },
+    { type: "response_item", payload: { type: "message", role: "system", content: [{ type: "input_text", text: "Synthetic system instructions" }] } },
+    { type: "response_item", payload: { type: "message", role: "assistant", phase: "commentary", content: [{ type: "output_text", text: "Synthetic progress" }] } },
+    { type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 3 } } } },
+  ];
+  rows.forEach((value, index) => parser.ingest(value, index + 1));
+  const details = parser.snapshot();
+  assert.equal(details[1].event.title, "开发者消息");
+  assert.equal(details[1].output, "Synthetic developer instructions");
+  assert.equal(details[2].event.kind, "system");
+  assert.equal(details[3].event.channel, "commentary");
+  assert.equal(details[3].event.model, "synthetic-model");
+  assert.deepEqual(details[3].event.sourceTypes, ["response_item:message"]);
+  assert.deepEqual(details[4].event.usage, { last_token_usage: { input_tokens: 10, output_tokens: 3 } });
+  assert.equal(details[3].metadata?.schema, undefined);
+});
+
+test("structured tool input and its original argument whitespace are both retained", () => {
+  const parser = new CodexNormalizer("synthetic-arguments");
+  const args = '{  "code": "line 1\\nline 2", "limit": 3 }';
+  parser.ingest({ type: "response_item", payload: { type: "function_call", call_id: "call", name: "exec", arguments: args } }, 1);
+  const detail = parser.snapshot()[0];
+  assert.deepEqual(detail.input, JSON.parse(args));
+  assert.equal((detail.raw[0] as { payload: { arguments: string } }).payload.arguments, args);
+  assert.equal(detail.metadata?.argumentEncoding, "json-string");
+});
+
+
+test("schema and usage metadata share the aggregate detail budget", () => {
+  const parser = new CodexNormalizer("synthetic-metadata-budget");
+  for (let index = 0; index < 60; index++) {
+    parser.ingest(index % 2 === 0 ? {
+      type: "response_item", payload: { type: "function_call", call_id: `large-${index}`, name: "synthetic_tool", arguments: "{}", tool_schema: { description: "s".repeat(180_000) } },
+    } : {
+      type: "event_msg", payload: { type: "token_count", info: { note: "u".repeat(180_000) } },
+    }, index + 1);
+  }
+  const snapshot = parser.snapshot();
+  assert.equal(snapshot.length, 60);
+  assert.ok(Buffer.byteLength(JSON.stringify(snapshot)) <= 8 * 1024 * 1024);
+  assert.ok(snapshot.some(detail => detail.metadata?.schemaOmitted === true));
+  assert.ok(snapshot.some(detail => detail.metadata?.usageOmitted === true));
+  assert.ok(snapshot.filter(detail => detail.metadata?.schemaOmitted || detail.metadata?.usageOmitted).every(detail => detail.event.truncated));
+});

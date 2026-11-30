@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TraceEventDTO } from "../src/core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, MAX_VISIBLE_EVENTS } from "../src/ui/view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS } from "../src/ui/view-model.js";
 
 function event(id: number, patch: Partial<TraceEventDTO> = {}): TraceEventDTO {
   return { id: String(id), sessionId: "synthetic-session", turnId: "turn-1", kind: "tool", title: "读取说明文件", preview: "读取合成项目文档", timestamp: new Date(id * 1000).toISOString(), status: "recorded", actor: "agent-a", rawRefs: [], ...patch };
@@ -70,4 +70,19 @@ test("append revisions refresh details without changing source; replacement disc
   const first = reconcileTimelineWindow({ revision: -1, events: [] }, { generation: 9, revision: 1, events: [event(4)] }, "latest");
   assert.equal(first.sourceChanged, false);
   assert.equal(first.events[0]?.id, "4");
+});
+
+
+test("turn groups preserve explicit scope and show only loaded-window numbering", () => {
+  const groups = groupTurns([event(1, { turnId: "" }), event(2, { turnId: "a" }), event(3, { turnId: "a" }), event(4, { turnId: "b" })]);
+  assert.deepEqual(groups.map(group => [group.id, group.number, group.events.length]), [["__unscoped__", 1, 1], ["a", 2, 2], ["b", 3, 1]]);
+});
+
+test("overview separates input/model/tools without assigning fake thinking durations", () => {
+  const records = [event(1, { kind: "user" }), event(2, { kind: "reasoning" }), event(3, { kind: "tool", durationMs: 2000 }), event(4, { timestamp: "missing", kind: "context" })];
+  const time = overviewItems(records, "time");
+  assert.deepEqual(time.map(item => [item.lane, item.point]), [["input", true], ["model", true], ["tool", false]]);
+  assert.equal(overviewItems(records, "call").length, 4);
+  assert.ok(overviewItems(records, "turn").every(item => item.left >= 0 && item.left + item.width <= 100));
+  assert.deepEqual(overviewItems([], "time"), []);
 });

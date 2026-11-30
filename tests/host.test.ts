@@ -19,6 +19,7 @@ test("MCP入口按宿主threadId绑定；共享连接不允许跨聊天读令牌
     assert.deepEqual(entry?._meta?.["openai/ui"], { entrypoints: [{ type: "thread" }] });
     const resource = await client.readResource({ uri: VIEW_URI });
     assert.equal(resource.contents[0].mimeType, "text/html;profile=mcp-app");
+    assert.deepEqual(resource.contents[0]._meta?.["openai/ui"], { preferredDisplayMode: "fullscreen", availableDisplayModes: ["fullscreen"] });
     const missing = await client.callTool({ name: "trace_open", arguments: {} });
     assert.equal(missing.isError, true);
     const opened = await client.callTool({ name: "trace_open", arguments: {}, _meta: { threadId: "demo-main" } });
@@ -66,4 +67,27 @@ test("构建产物可作为真实stdio MCP服务启动", { timeout: 20_000 }, as
     const resource = await client.readResource({ uri: VIEW_URI });
     assert.match((resource.contents[0] as { text: string }).text, /Agentus Trace/);
   } finally { await client.close(); }
+});
+
+
+test("原生入口先返回绑定与UI，日志暂不可用时仍能打开并在面板显示错误", async () => {
+  let reads = 0;
+  const server = createTraceServer({
+    async readTimeline() { reads++; throw new Error("Synthetic source unavailable"); },
+    async readDetail() { throw new Error("Synthetic detail unavailable"); },
+  }, "<html>synthetic</html>");
+  const client = new Client({ name: "unavailable-source-host", version: "1" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide); await client.connect(clientSide);
+  try {
+    const opened = await client.callTool({ name: "trace_open", arguments: {}, _meta: { threadId: "synthetic-source" } });
+    assert.notEqual(opened.isError, true);
+    assert.equal(reads, 0);
+    assert.equal((opened.structuredContent as { session: { id: string } }).session.id, "synthetic-source");
+    const token = (opened._meta?.binding as { token: string }).token;
+    const timeline = await client.callTool({ name: "trace_timeline", arguments: { token } });
+    assert.equal(timeline.isError, true);
+    assert.match(JSON.stringify(timeline.content), /Synthetic source unavailable/);
+    assert.equal(reads, 1);
+  } finally { await client.close(); await server.close(); }
 });

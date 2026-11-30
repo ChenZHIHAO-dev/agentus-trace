@@ -10,6 +10,7 @@ npm run typecheck
 npm test
 python -B -m unittest discover -s tests -v
 npm run check
+npm run plugin:verify
 ~~~
 
 npm test先构建真实产物再跑测试。npm run check合并类型、构建、协议、读取、归一化和发布边界测试。
@@ -33,7 +34,7 @@ revision是内容更新，generation是源文件替换/截断。新generation必
 
 ## 读取和预算
 
-列表只读取有限候选头；打开指定日志才流式遍历正文。明文保留byte cursor和UTF8半行，无变化零正文读取，追加最多额外检查128字节指纹。压缩变化需回放，2MiB单记录和256MiB单次解压上限。
+列表只读取有限候选头；可选session_index.jsonl仅取最多2MiB尾部/最近2000条用于显示标题，10秒缓存，不参与身份验证；打开指定日志才流式遍历正文。明文保留byte cursor和UTF8半行，无变化零正文读取，追加最多额外检查128字节指纹。压缩变化需回放，2MiB单记录和256MiB单次解压上限。
 
 每会话3000事件/8MiB详情；服务最多4会话，UI事件窗口300、详情缓存4。未知、缺结果、截断和证据投影均可见。不能把时间空隙叫思考时长，也不能把静态JS声明当已执行。
 
@@ -41,7 +42,7 @@ revision是内容更新，generation是源文件替换/截断。新generation必
 
 ## 验证
 
-永久测试使用合成fixture和临时目录，覆盖身份、工具乱序/跨回合复用、半行、替换、压缩、分页、预算、MCP绑定、预览权限和并行跨度。stdio测试启动真实构建服务。
+永久测试使用合成fixture和临时目录，覆盖身份、工具乱序/跨回合复用、半行、替换、压缩、分页、预算、MCP绑定、预览权限和并行跨度。stdio测试启动真实构建服务；独立打包测试直接使用公开.mcp.json的args/cwd，不人为展开占位符。
 
 Windows真实读取烟测只报告数量、类别、耗时、增量字节和内存，不保存/上传原始对话。公开截图只使用demo。
 
@@ -62,3 +63,22 @@ git config --local core.hooksPath .githooks
 ~~~
 
 借第三方代码须登记固定commit、原/目标路径、修改并保留版权许可。原创部分的非商业授权不取消依赖原有权利。
+
+
+## 原生接入与UI约定
+
+legacy .codex-plugin/plugin.json + .mcp.json使用args ./dist/server.mjs和cwd .。此加载路径不会展开${PLUGIN_ROOT}；新portable manifest的展开规则不能混用。入口只做可信绑定并返回UI，读取错误在面板内呈现。
+
+使用MCP Apps SDK的applyDocumentTheme、applyHostStyleVariables与applyHostFonts接收宿主样式；不依赖ChatGPT内部DOM或未公开组件。紧凑按钮/线性图标为独立实现，颜色、字体、边框优先使用宿主变量。
+
+三轨概览、轮次ledger和右侧inspector共享稳定event ID。sourceTypes、channel、model、usage、metadata只来自实际记录。model是已保存上下文，不能宣称每次请求配置完整；schema只读当时记录；TTFT与吞吐缺证据时不计算。
+
+可借鉴的具体模块（学习交互与数据结构，未复制实现）：
+
+- [DeepSeek TrajectoryTable](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/client/ui-trajectory/src/client/TrajectoryTable.tsx)：紧凑行、分组和检查器。
+- [DeepSeek timeline](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/client/ui-trajectory/src/client/timeline.ts)：输入/模型/工具三轨与序列/时间投影。
+- [OpenCode projection](https://github.com/anomalyco/opencode/blob/095d8634f8ffb5041b74726b4fe7c0f76efb7c5d/packages/session-ui/src/timeline-next/projection.ts)：先构建turns，再构建稳定rows。
+- [OpenCode Code Mode](https://github.com/anomalyco/opencode/blob/095d8634f8ffb5041b74726b4fe7c0f76efb7c5d/packages/session-ui/src/timeline-next/codemode.ts)：从运行时metadata得到子工具，不能从JS声明推断执行。
+- [官方legacy加载器](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/codex-mcp/src/plugin_config.rs#L254)：相对cwd基于插件安装根解析。
+
+这些项目拥有自己的客户端与运行时，不能用其tab/路由实现证明Codex允许任意UI注入。真实宿主菜单、metadata实传、A/B切换和生命周期验收单独记录。
