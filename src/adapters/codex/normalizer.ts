@@ -1,0 +1,363 @@
+import { createHash } from "node:crypto";
+import type { TraceDetailDTO, TraceKind, TraceStatus } from "../../core/contracts.ts";
+
+type Row = Record<string, unknown>;
+interface Scope { index: number; id: string; explicit: boolean; ended: boolean; }
+interface Entry { detail: TraceDetailDTO; scope: Scope; forms: Set<string>; text: string; phase: string; lastLine: number; bytes: number; toolKey?: string; itemKeys: Set<string>; itemId?: string; }
+const TEXT_BYTES = 256 * 1024;
+const OPAQUE_KEYS = new Set(["encrypted_content", "encryptedContent", "signature", "thought_signature", "thoughtSignature", "base64", "bytes", "blob"]);
+const OPAQUE_TYPES = new Set(["encrypted_reasoning", "encrypted_content", "input_image", "output_image", "image", "input_audio", "output_audio", "audio", "video"]);
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+function row(value: unknown): Row { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : {}; }
+function str(value: unknown): string { return typeof value === "string" ? value : ""; }
+function first(...values: unknown[]): string { return values.map(str).find(Boolean) ?? ""; }
+function number(value: unknown): number | undefined { return typeof value === "number" && Number.isFinite(value) ? value : undefined; }
+function typeName(value: unknown): string { return str(value).replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase(); }
+function parse(value: unknown): unknown { if (typeof value !== "string") return value; try { return JSON.parse(value); } catch { return value; } }
+function printable(value: unknown): string { if (typeof value === "string") return value; try { return JSON.stringify(value) ?? ""; } catch { return "[unreadable value]"; } }
+function clip(text: string, bytes: number): { text: string; truncated: boolean } {
+  if (text.length <= bytes / 3) return { text, truncated: false };
+  const encoded = encoder.encode(text);
+  if (encoded.length <= bytes) return { text, truncated: false };
+  const marker = "\n[truncated by Agentus Trace]";
+  let end = Math.max(0, bytes - encoder.encode(marker).length);
+  while (end > 0 && (encoded[end]! & 0xc0) === 0x80) end--;
+  return { text: decoder.decode(encoded.subarray(0, end)) + marker, truncated: true };
+}
+function preview(value: unknown): string { return printable(value).replace(/\s+/g, " ").slice(0, 300); }
+function textContent(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return "";
+  return value.map(part => {
+    const item = row(part); const kind = typeName(item.type);
+    return ["text", "input_text", "output_text", "summary_text", "reasoning_text"].includes(kind) ? str(item.text) : "";
+  }).filter(Boolean).join("\n");
+}
+/** raw 是脱敏且有界的可读投影；原始记录由 RawRef 定位，不回传加密/二进制负载。 */
+function project(value: unknown): { value: unknown; truncated: boolean; omitted: boolean } {
+  let budget = TEXT_BYTES; let truncated = false; let omitted = false; let nodes = 0;
+  function visit(current: unknown, depth: number): unknown {
+    if (++nodes > 4_000 || depth > 18 || budget <= 0) { truncated = true; return "[projection limit]"; }
+    if (typeof current === "string") {
+      // 某些工具结果把 JSON 再编码成字符串；只在包含 opaque 键时解析并过滤。
+      if (/^\s*[\[{]/.test(current) && /"(?:encrypted_content|encryptedContent|signature|thought_signature|thoughtSignature|base64|bytes|blob)"\s*:/.test(current)) {
+        try { return printable(visit(JSON.parse(current), depth + 1)); } catch { /* 普通文本仍按原样有界显示。 */ }
+      }
+      if (/^data:(image|audio|video)\//i.test(current)) { omitted = true; return "[opaque media omitted]"; }
+      const limited = clip(current, Math.max(0, budget)); budget -= Math.min(encoder.encode(current).length, budget);
+      truncated ||= limited.truncated; return limited.text;
+    }
+    if (current === null || typeof current === "number" || typeof current === "boolean") { budget -= 16; return current; }
+    if (Array.isArray(current)) {
+      const limited = current.slice(0, 256).map(item => visit(item, depth + 1));
+      if (current.length > 256) { limited.push("[remaining items omitted]"); truncated = true; }
+      return limited;
+    }
+    if (typeof current === "object") {
+      const input = row(current);
+      if (OPAQUE_TYPES.has(typeName(input.type))) { omitted = true; return { type: input.type, _traceNote: "Opaque payload omitted; readable projection only" }; }
+      const result: Row = {}; const dropped: string[] = [];
+      const entries = Object.entries(input);
+      for (const [key, item] of entries.slice(0, 256)) {
+        if (OPAQUE_KEYS.has(key)) { dropped.push(key); omitted = true; continue; }
+        budget -= key.length;
+        result[key] = visit(item, depth + 1);
+      }
+      if (entries.length > 256) { result._traceTruncated = true; truncated = true; }
+      if (dropped.length) { result._omittedOpaqueFields = dropped; result._traceNote = "Readable projection; not the complete encrypted record"; }
+      return result;
+    }
+    return null;
+  }
+  return { value: visit(value, 0), truncated, omitted };
+}
+function exitCode(value: unknown): number | undefined {
+  const object = row(parse(value));
+  const explicit = number(object.exit_code) ?? number(object.exitCode) ?? number(row(object.metadata).exit_code);
+  if (explicit !== undefined) return explicit;
+  const match = /(?:Process exited with code|Process exit code:|Exit code:|exit_code["']?\s*[:=])\s*(-?\d+)/i.exec(str(value));
+  return match ? Number(match[1]) : undefined;
+}
+function outcome(value: unknown, transportDone: boolean): TraceStatus {
+  const object = row(parse(value)); const state = typeName(object.status);
+  const code = exitCode(value);
+  if (code !== undefined) return code === 0 ? "succeeded" : "failed";
+  if (object.isError === true || object.success === false || object.error != null || ["failed", "error"].includes(state)) return "failed";
+  if (["cancelled", "canceled", "aborted", "interrupted"].includes(state)) return "cancelled";
+  if (["running", "in_progress", "pending"].includes(state) || /^Script running with cell ID\b/m.test(str(value)) || /Process running with session ID\b/.test(str(value))) return "running";
+  if (object.success === true || ["completed", "complete", "succeeded", "success"].includes(state) || /^Script completed\b/m.test(str(value))) return "succeeded";
+  return transportDone ? "succeeded" : "unknown";
+}
+function duration(value: Row): number | undefined {
+  const direct = number(value.duration_ms) ?? number(value.durationMs);
+  if (direct !== undefined && direct >= 0) return direct;
+  const seconds = number(value.duration_seconds) ?? number(row(value.metadata).duration_seconds);
+  if (seconds !== undefined && seconds >= 0) return seconds * 1_000;
+  const d = row(value.duration); const secs = number(d.secs); const nanos = number(d.nanos) ?? 0;
+  return secs !== undefined && secs >= 0 ? secs * 1_000 + nanos / 1_000_000 : undefined;
+}
+function explicitChildIds(value: unknown): string[] {
+  const p = row(parse(value));
+  const child = first(p.agent_id, p.agentId, p.new_thread_id, p.new_session_id, p.receiver_thread_id, p.thread_id);
+  return child ? [child] : [];
+}
+
+export class CodexNormalizer {
+  private readonly entries: Entry[] = [];
+  private readonly seenLines = new Set<number>();
+  private readonly notes = new Set<string>();
+  private readonly tools = new Map<string, Entry>();
+  private readonly turns = new Map<string, Scope>();
+  private readonly itemIds = new Map<string, Entry>();
+  private current: Scope = { index: 0, id: "unscoped", explicit: false, ended: false };
+  private scopeIndex = 0;
+  private discardedLineFloor = 0;
+  private readonly maxEvents: number;
+  private readonly active = new Set<Entry>();
+  private readonly dirty = new Set<Entry>();
+  private totalBytes = 0;
+  constructor(private readonly sessionId: string, maxEvents = 3_000) {
+    this.maxEvents = Number.isFinite(maxEvents) ? Math.min(10_000, Math.max(1, Math.trunc(maxEvents))) : 3_000;
+  }
+
+  ingest(record: unknown, line: number): void {
+    try { this.ingestRecord(record, line); } finally { this.enforceBounds(); }
+  }
+  private ingestRecord(record: unknown, line: number): void {
+    if (!Number.isSafeInteger(line) || line < 1) { this.note("Ignored an invalid source line number"); return; }
+    if (line <= this.discardedLineFloor || this.seenLines.has(line)) return;
+    this.seenLines.add(line);
+    if (record === null || typeof record !== "object" || Array.isArray(record)) { this.note("Non-object JSON record at line " + line); return; }
+    const source = row(record); const recordType = typeName(source.type) || "unknown";
+    const payload = row(source.payload ?? source);
+    const kind = typeName(payload.type);
+    const timestamp = str(source.timestamp);
+    if (str(payload.thread_id) && str(payload.thread_id) !== this.sessionId && recordType === "event_msg") {
+      this.note("Foreign thread event retained without merging at line " + line);
+      this.add(this.current, "system", "其他线程记录", payload, record, line, recordType, timestamp); return;
+    }
+    const isStart = recordType === "event_msg" && ["task_started", "turn_started"].includes(kind);
+    const isUser = kind === "user_message" || (kind === "message" && payload.role === "user");
+    const scope = this.scope(payload, line, isStart, isUser);
+    if (isStart) {
+      this.add(scope, "system", "回合开始", payload, record, line, recordType, timestamp); return;
+    }
+    if (recordType === "event_msg" && ["task_complete", "turn_complete", "turn_aborted", "turn_cancelled", "task_failed"].includes(kind)) {
+      scope.ended = true;
+      const entry = this.add(scope, "system", kind.includes("abort") || kind.includes("cancel") ? "回合已中断" : kind.includes("failed") ? "回合失败" : "回合结束", payload, record, line, recordType, timestamp);
+      entry.detail.event.status = kind.includes("abort") || kind.includes("cancel") ? "cancelled" : kind.includes("failed") ? "failed" : "recorded";
+      entry.detail.event.durationMs = duration(payload);
+      return;
+    }
+    if (recordType === "session_meta" || recordType === "turn_context") {
+      this.add(scope, "context", recordType === "session_meta" ? "会话信息" : "回合上下文", payload, record, line, recordType, timestamp); return;
+    }
+    if (recordType === "compacted" || ["context_compacted", "context_compaction", "compaction", "compacted"].includes(kind)) {
+      this.add(scope, "context", "上下文压缩", payload, record, line, recordType, timestamp); return;
+    }
+    if (["token_count", "token_usage", "context_usage"].includes(kind)) {
+      this.add(scope, "context", "用量记录", payload.info ?? payload.usage ?? payload, record, line, recordType, timestamp); return;
+    }
+    if (recordType === "event_msg" && ["item_completed", "item_started"].includes(kind)) {
+      const item = row(payload.item); const itemType = typeName(item.type);
+      if (this.message(scope, item, record, line, recordType + ":" + kind, timestamp, itemType)) return;
+      const typedFamily: Record<string, string> = { command_execution: "exec_command", mcp_tool_call: "mcp_tool_call", file_change: "patch_apply" };
+      if (typedFamily[itemType]) {
+        const merged = { ...item, call_id: first(item.call_id, item.callId, item.id), type: typedFamily[itemType] + (kind === "item_completed" ? "_end" : "_begin") };
+        this.toolLifecycle(scope, merged, record, line, recordType, timestamp); return;
+      }
+      if (this.toolResponse(scope, item, record, line, recordType, timestamp)) return;
+    }
+    if (this.message(scope, payload, record, line, recordType, timestamp, kind)) return;
+    if (this.toolResponse(scope, payload, record, line, recordType, timestamp)) return;
+    if (recordType === "event_msg" && this.toolLifecycle(scope, payload, record, line, recordType, timestamp)) return;
+    this.add(scope, recordType === "event_msg" && /warning|error/.test(kind) ? "system" : "context", "记录 · " + (kind || recordType), payload, record, line, recordType, timestamp);
+  }
+
+  snapshot(): TraceDetailDTO[] {
+    return this.entries.map(({ detail }) => ({ ...detail, event: { ...detail.event, rawRefs: detail.event.rawRefs.map(ref => ({ ...ref })), ...(detail.event.childSessionIds ? { childSessionIds: [...detail.event.childSessionIds] } : {}) }, raw: [...detail.raw] }));
+  }
+  diagnostics(): string[] { return [...this.notes]; }
+  private note(message: string): void {
+    if (this.notes.size < 64) this.notes.add(message);
+    else this.notes.add("Additional diagnostics omitted by the bounded retention limit");
+  }
+  private mergeStatus(entry: Entry, incoming: TraceStatus): void {
+    const current = entry.detail.event.status;
+    if ((current === "failed" || current === "cancelled") && !["failed", "cancelled"].includes(incoming)) return;
+    if (current === "succeeded" && ["running", "unknown"].includes(incoming)) return;
+    entry.detail.event.status = incoming;
+  }
+  private mergeChildren(entry: Entry, value: unknown): void {
+    const ids = explicitChildIds(value);
+    if (ids.length) entry.detail.event.childSessionIds = [...new Set([...(entry.detail.event.childSessionIds ?? []), ...ids])];
+  }
+
+  /** 有界保留最近事件；大详情预算耗尽时保留摘要和证据位置，绝不伪装为完整输出。 */
+  private enforceBounds(): void {
+    for (const entry of this.dirty) {
+      if (!this.active.has(entry)) continue;
+      this.totalBytes -= entry.bytes;
+      entry.bytes = encoder.encode(printable(entry.detail)).length;
+      this.totalBytes += entry.bytes;
+    }
+    this.dirty.clear();
+    while (this.entries.length > this.maxEvents) {
+      const removed = this.entries.shift()!;
+      this.active.delete(removed); this.totalBytes -= removed.bytes;
+      for (const ref of removed.detail.event.rawRefs) this.discardedLineFloor = Math.max(this.discardedLineFloor, ref.line);
+      if (removed.toolKey && this.tools.get(removed.toolKey) === removed) this.tools.delete(removed.toolKey);
+      for (const key of removed.itemKeys) if (this.itemIds.get(key) === removed) this.itemIds.delete(key);
+      this.note("Older events omitted by the bounded retention window");
+    }
+    if (this.totalBytes > 8 * 1024 * 1024) {
+      for (const entry of this.entries) {
+        if (this.totalBytes <= 8 * 1024 * 1024) break;
+        if (entry.bytes < 2_048) continue;
+        this.totalBytes -= entry.bytes;
+        entry.detail.raw = [{ _traceNote: "Detail evicted by the 8 MiB memory budget; use rawRefs for source provenance" }];
+        delete entry.detail.input;
+        entry.detail.output = entry.detail.event.preview + "\n[detail omitted by memory budget]";
+        entry.detail.event.truncated = true;
+        entry.bytes = encoder.encode(printable(entry.detail)).length;
+        this.totalBytes += entry.bytes;
+      }
+      this.note("Some older details omitted by the 8 MiB memory budget");
+    }
+    while (this.seenLines.size > Math.max(128, this.maxEvents * 4)) this.seenLines.delete(this.seenLines.values().next().value!);
+    while (this.turns.size > this.maxEvents) this.turns.delete(this.turns.keys().next().value!);
+  }
+  private scope(payload: Row, line: number, start: boolean, user: boolean): Scope {
+    const id = first(payload.turn_id, payload.turnId);
+    if (id && this.turns.has(id)) { const known = this.turns.get(id)!; if (start) this.current = known; return known; }
+    if (start || id) {
+      if (!this.current.explicit && !this.current.ended) {
+        this.current.id = id || "turn:" + line; this.current.explicit = Boolean(id);
+        for (const entry of this.entries) if (entry.scope === this.current) entry.detail.event.turnId = this.current.id;
+      } else this.current = { index: ++this.scopeIndex, id: id || "turn:" + line, explicit: Boolean(id), ended: false };
+      if (id) this.turns.set(id, this.current);
+    } else if (user && this.current.ended) this.current = { index: ++this.scopeIndex, id: "turn:" + line, explicit: false, ended: false };
+    return this.current;
+  }
+  private add(scope: Scope, kind: TraceKind, title: string, value: unknown, record: unknown, line: number, recordType: string, timestamp: string): Entry {
+    const projected = project(value);
+    const entry: Entry = {
+      detail: { event: { id: this.sessionId + ":line:" + line, sessionId: this.sessionId, turnId: scope.id, kind, title, preview: preview(projected.value), timestamp, status: "recorded", actor: kind === "user" ? "user" : this.sessionId, rawRefs: [] }, raw: [] },
+      scope, forms: new Set(), text: "", phase: "", lastLine: line, bytes: 0, itemKeys: new Set(),
+    };
+    entry.detail.output = projected.value;
+    entry.detail.event.truncated = projected.truncated || undefined;
+    this.entries.push(entry); this.active.add(entry); this.dirty.add(entry); this.attach(entry, record, line, recordType);
+    return entry;
+  }
+  private attach(entry: Entry, record: unknown, line: number, recordType: string): void {
+    const projected = project(record);
+    if (!entry.detail.event.rawRefs.some(ref => ref.line === line)) {
+      if (entry.detail.event.rawRefs.length < 128) entry.detail.event.rawRefs.push({ line, recordType });
+      else entry.detail.event.truncated = true;
+      if (entry.detail.raw.length < 32) entry.detail.raw.push(projected.value);
+      else entry.detail.event.truncated = true;
+    }
+    entry.detail.event.truncated ||= projected.truncated || undefined;
+    if (projected.omitted) this.note("Encrypted or opaque payloads omitted: raw contains a bounded readable projection, not the complete source record");
+    entry.lastLine = Math.max(entry.lastLine, line); this.dirty.add(entry);
+  }
+  private setValue(entry: Entry, field: "input" | "output", value: unknown): void {
+    const projected = project(value); entry.detail[field] = projected.value; this.dirty.add(entry);
+    entry.detail.event.truncated ||= projected.truncated || undefined;
+    if (projected.omitted) this.note("Encrypted or opaque payloads omitted: raw contains a bounded readable projection, not the complete source record");
+  }
+  private message(scope: Scope, payload: Row, source: unknown, line: number, form: string, timestamp: string, kind: string): boolean {
+    let role: TraceKind | undefined; let content = "";
+    if (["user_message", "agent_message", "assistant_message", "message"].includes(kind)) {
+      role = kind === "user_message" || payload.role === "user" ? "user" : kind === "agent_message" || kind === "assistant_message" || payload.role === "assistant" ? "assistant" : undefined;
+      content = first(payload.message, payload.text) || textContent(payload.content);
+    } else if (["reasoning", "agent_reasoning", "reasoning_summary"].includes(kind)) {
+      role = "reasoning"; content = first(payload.text, payload.message) || textContent(payload.summary) || textContent(payload.content);
+    }
+    if (!role) return false;
+    if (!content) {
+      const e = this.add(scope, role, role === "reasoning" ? "推理文本未提供" : "消息（无可读文本）", {}, source, line, form.split(":")[0]!, timestamp);
+      e.detail.event.status = "unknown"; return true;
+    }
+    const fingerprint = createHash("sha256").update(content).digest("hex");
+    const phase = str(payload.phase); const itemId = first(payload.id, payload.item_id);
+    const itemKey = scope.index + ":" + role + ":" + itemId;
+    const representation = form + ":" + kind;
+    let existing = itemId ? this.itemIds.get(itemKey) : undefined;
+    // 无显式 item ID 时，只合并临近、文本完全相同且来源互补的镜像；同源重复消息不折叠。
+    existing ??= [...this.entries].reverse().find(e => e.scope === scope && e.detail.event.kind === role && e.text === fingerprint && (!itemId || !e.itemId || itemId === e.itemId) && (!e.phase || !phase || e.phase === phase) && !e.forms.has(representation) && Math.abs(line - e.lastLine) <= 4 && (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000));
+    if (existing) { this.attach(existing, source, line, form.split(":")[0]!); existing.forms.add(representation); if (itemId) { this.itemIds.set(itemKey, existing); existing.itemKeys.add(itemKey); existing.itemId = itemId; } return true; }
+    const e = this.add(scope, role, role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : "助手回复", content, source, line, form.split(":")[0]!, timestamp);
+    e.text = fingerprint; e.phase = phase; e.forms.add(representation);
+    if (itemId) { this.itemIds.set(itemKey, e); e.itemKeys.add(itemKey); e.itemId = itemId; }
+    return true;
+  }
+  private tool(scope: Scope, callId: string, name: string, source: unknown, line: number, recordType: string, timestamp: string): Entry {
+    const key = scope.index + "\u0000" + callId;
+    let entry = this.tools.get(key);
+    if (!entry) {
+      entry = this.add(scope, "tool", name || "工具调用（名称未记录）", "", source, line, recordType, timestamp);
+      entry.detail.event.id = this.sessionId + ":scope:" + scope.index + ":call:" + encodeURIComponent(callId);
+      entry.detail.event.callId = callId; entry.detail.event.status = "unknown";
+      entry.detail.output = undefined; entry.toolKey = key; this.tools.set(key, entry);
+    } else this.attach(entry, source, line, recordType);
+    if (name) { entry.detail.event.toolName = name; entry.detail.event.title = name; }
+    return entry;
+  }
+  private toolResponse(scope: Scope, payload: Row, source: unknown, line: number, recordType: string, timestamp: string): boolean {
+    const kind = typeName(payload.type);
+    if (!["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"].includes(kind)) return false;
+    const callId = first(payload.call_id, payload.callId);
+    if (!callId) { this.note("Tool record missing call_id at line " + line); return false; }
+    const call = kind === "function_call" || kind === "custom_tool_call";
+    const entry = this.tool(scope, callId, str(payload.name), source, line, recordType, timestamp);
+    if (call) {
+      const input = kind === "custom_tool_call" ? payload.input : parse(payload.arguments);
+      this.setValue(entry, "input", input ?? "");
+      entry.detail.event.preview = preview(entry.detail.input);
+      if (timestamp) entry.detail.event.timestamp = timestamp;
+    } else {
+      const output = payload.output ?? payload.result ?? "";
+      this.setValue(entry, "output", output); entry.detail.event.endTime = timestamp || undefined;
+      const explicitStatus = outcome(payload, false);
+      this.mergeStatus(entry, explicitStatus === "unknown" ? outcome(output, true) : explicitStatus);
+      const elapsed = duration(payload) ?? duration(row(parse(output)));
+      if (elapsed !== undefined) entry.detail.event.durationMs = elapsed;
+      if (!entry.detail.event.preview) entry.detail.event.preview = preview(entry.detail.output);
+      if (entry.detail.event.toolName === "spawn_agent") this.mergeChildren(entry, output);
+    }
+    if (call && entry.detail.output !== undefined && entry.detail.event.toolName === "spawn_agent") this.mergeChildren(entry, entry.detail.output);
+    return true;
+  }
+  private toolLifecycle(scope: Scope, payload: Row, source: unknown, line: number, recordType: string, timestamp: string): boolean {
+    const kind = typeName(payload.type);
+    const families: Record<string, string> = { exec_command: "exec_command", mcp_tool_call: "mcp_tool", patch_apply: "apply_patch", collab_agent_spawn: "spawn_agent", collab_waiting: "wait_agent", collab_close: "interrupt_agent" };
+    const family = Object.keys(families).find(key => kind === key + "_begin" || kind === key + "_end");
+    if (!family) return false;
+    const callId = first(payload.call_id, payload.callId);
+    if (!callId) { this.note("Lifecycle record missing call_id at line " + line); return false; }
+    const invocation = row(payload.invocation);
+    const name = family === "mcp_tool_call" ? first(payload.name, invocation.tool) ? "mcp." + first(invocation.server, payload.server) + "." + first(payload.name, invocation.tool) : "mcp_tool" : families[family]!;
+    const entry = this.tool(scope, callId, name, source, line, recordType, timestamp);
+    const begin = kind.endsWith("_begin");
+    if (begin) {
+      if (entry.detail.output === undefined) entry.detail.event.status = "running";
+      this.setValue(entry, "input", payload.command ?? invocation.arguments ?? payload.changes ?? payload);
+      entry.detail.event.preview = preview(entry.detail.input);
+      if (timestamp) entry.detail.event.timestamp = timestamp;
+    } else {
+      const output = payload.aggregated_output ?? payload.output ?? payload.result ?? payload;
+      this.setValue(entry, "output", output);
+      const explicitStatus = outcome(payload, false);
+      this.mergeStatus(entry, explicitStatus === "unknown" ? outcome(output, true) : explicitStatus);
+      entry.detail.event.endTime = timestamp || undefined;
+      entry.detail.event.durationMs = duration(payload) ?? entry.detail.event.durationMs;
+      entry.detail.event.truncated ||= payload.truncated === true || payload.output_truncated === true || number(payload.bytes_truncated) !== undefined && Number(payload.bytes_truncated) > 0 || /command output truncated for persistence/.test(str(output)) || undefined;
+      if (family === "collab_agent_spawn") this.mergeChildren(entry, payload);
+      if (!entry.detail.event.preview) entry.detail.event.preview = preview(entry.detail.output);
+    }
+    return true;
+  }
+}

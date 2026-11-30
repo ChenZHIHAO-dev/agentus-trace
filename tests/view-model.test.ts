@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { TraceEventDTO } from "../src/core/contracts.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, MAX_VISIBLE_EVENTS } from "../src/ui/view-model.js";
+
+function event(id: number, patch: Partial<TraceEventDTO> = {}): TraceEventDTO {
+  return { id: String(id), sessionId: "synthetic-session", turnId: "turn-1", kind: "tool", title: "读取说明文件", preview: "读取合成项目文档", timestamp: new Date(id * 1000).toISOString(), status: "recorded", actor: "agent-a", rawRefs: [], ...patch };
+}
+
+test("unknown and invalid durations remain points; adjacent records cannot supply an end", () => {
+  assert.equal(eventSpan(event(1))?.end, undefined);
+  assert.equal(eventSpan(event(1, { durationMs: -1 }))?.end, undefined);
+  assert.equal(eventSpan(event(1, { endTime: new Date(500).toISOString() }))?.end, undefined);
+  assert.equal(eventSpan(event(1, { timestamp: "missing" })), undefined);
+  assert.deepEqual(eventSpan(event(1, { durationMs: 1250 })), { event: event(1, { durationMs: 1250 }), start: 1000, end: 2250, durationMs: 1250 });
+  assert.equal(eventSpan(event(1, { endTime: new Date(4000).toISOString(), durationMs: 999 }))?.durationMs, 3000);
+});
+
+test("parallel work in the same actor gets separate tracks, later work reuses free space", () => {
+  const lanes = actorLanes([
+    event(1, { durationMs: 3000 }),
+    event(2, { durationMs: 1000 }),
+    event(3, { actor: "agent-b", durationMs: 500 }),
+    event(4, { durationMs: 200 }),
+  ]);
+  assert.deepEqual(lanes.map(lane => [lane.actor, lane.tracks]), [["agent-a", 2], ["agent-b", 1]]);
+  assert.deepEqual(lanes[0]!.items.map(item => [item.event.id, item.track]), [["1", 0], ["2", 1], ["4", 0]]);
+});
+
+test("event windows stay bounded in both reading directions and new snapshots replace matching IDs", () => {
+  const original = Array.from({ length: 350 }, (_, i) => event(i));
+  const latest = mergeEventWindow([], original, "latest");
+  assert.equal(latest.length, MAX_VISIBLE_EVENTS);
+  assert.equal(latest[0]?.id, "50");
+  const older = mergeEventWindow(latest, Array.from({ length: 50 }, (_, i) => event(i)), "older");
+  assert.equal(older.length, MAX_VISIBLE_EVENTS);
+  assert.equal(older[0]?.id, "0");
+  assert.equal(older.at(-1)?.id, "299");
+  const replacement = mergeEventWindow([event(1)], [event(1, { status: "succeeded" })], "latest");
+  assert.equal(replacement.length, 1);
+  assert.equal(replacement[0]?.status, "succeeded");
+});
+
+test("search combines case-insensitive terms with the selected type", () => {
+  const events = [event(1, { toolName: "Read_File", actor: "Agent A" }), event(2, { kind: "reasoning", title: "思考摘要" })];
+  assert.deepEqual(filterEvents(events, "read_FILE 文档", "tool").map(item => item.id), ["1"]);
+  assert.equal(filterEvents(events, "Read_File", "reasoning").length, 0);
+  assert.equal(filterEvents(events, "   ", "all").length, 2);
+});
+
+test("zero duration is recorded evidence, not unknown", () => {
+  assert.equal(formatDuration(0), "0 ms");
+  assert.equal(formatDuration(undefined), "时长未记录");
+  assert.equal(formatDuration(61000), "1 min 1 s");
+});
+
+
+test("append revisions refresh details without changing source; replacement discards old-cursor records", () => {
+  const previous = { generation: 2, revision: 10, events: [event(1, { status: "running" })] };
+  const appended = reconcileTimelineWindow(previous, { generation: 2, revision: 11, events: [event(1, { status: "succeeded" }), event(2)] }, "latest");
+  assert.equal(appended.sourceChanged, false);
+  assert.equal(appended.detailsChanged, true);
+  assert.equal(appended.events[0]?.status, "succeeded");
+  const same = reconcileTimelineWindow(previous, { generation: 2, revision: 10, events: [event(1)] }, "latest");
+  assert.equal(same.detailsChanged, false);
+  const replacement = reconcileTimelineWindow(previous, { generation: 3, revision: 10, events: [event(7)] }, "older");
+  assert.equal(replacement.sourceChanged, true);
+  assert.equal(replacement.detailsChanged, true);
+  assert.deepEqual(replacement.events, []);
+  const first = reconcileTimelineWindow({ revision: -1, events: [] }, { generation: 9, revision: 1, events: [event(4)] }, "latest");
+  assert.equal(first.sourceChanged, false);
+  assert.equal(first.events[0]?.id, "4");
+});

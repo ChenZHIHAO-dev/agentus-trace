@@ -1,0 +1,104 @@
+import { App } from "@modelcontextprotocol/ext-apps";
+import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO } from "../core/contracts.js";
+
+function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredContent?: unknown }): T {
+  if (result.isError) {
+    const blocks = result.content as Array<{ text?: string }> | undefined;
+    throw new Error(blocks?.map(block => block.text ?? "").join("\n") || "读取轨迹失败。");
+  }
+  if (!result.structuredContent) throw new Error("插件未返回可显示的数据。");
+  return result.structuredContent as T;
+}
+
+export class NativeTraceClient implements TraceClient {
+  private readonly app = new App({ name: "Agentus Trace", version: "0.1.0" });
+  private token = "";
+  private initial?: BootstrapDTO;
+  private disposed = false;
+  private closeView?: () => void;
+  private ready: Promise<void>;
+  constructor() {
+    let resultReceived: (() => void) | undefined;
+    const initialResult = new Promise<void>(resolve => { resultReceived = resolve; });
+    this.app.ontoolresult = result => {
+      if (result.isError) return;
+      const binding = result._meta?.binding as { token?: string } | undefined;
+      if (binding?.token) {
+        this.token = binding.token;
+        this.initial = result.structuredContent as unknown as BootstrapDTO;
+        resultReceived?.();
+      }
+    };
+    this.app.addEventListener("hostcontextchanged", context => {
+      if (context.theme) document.documentElement.dataset.theme = context.theme;
+    });
+    this.app.onteardown = async () => { this.closeView?.(); this.disposed = true; return {}; };
+    this.ready = (async () => {
+      await this.app.connect();
+      const theme = this.app.getHostContext()?.theme;
+      if (theme) document.documentElement.dataset.theme = theme;
+      // 有些宿主只发送资源，不转发首次工具结果；在UI桥上直接调用，不经过模型。
+      await Promise.race([initialResult, new Promise(resolve => setTimeout(resolve, 600))]);
+      if (!this.token) {
+        const result = await this.app.callServerTool({ name: "trace_open", arguments: {} });
+        const dto = unwrap<BootstrapDTO>(result);
+        const binding = result._meta?.binding as { token?: string } | undefined;
+        if (!binding?.token) throw new Error("宿主没有完成当前聊天的绑定。");
+        this.token = binding.token; this.initial = dto;
+      }
+    })();
+  }
+  setTeardown(callback: () => void): void { this.closeView = callback; }
+  async bootstrap(): Promise<BootstrapDTO> {
+    await this.ready;
+    if (!this.initial) throw new Error("无法获得当前聊天，请重新打开插件入口。");
+    return this.initial;
+  }
+  async listSessions(): Promise<SessionSummary[]> {
+    const initial = await this.bootstrap();
+    return initial.session ? [initial.session] : [];
+  }
+  private async call<T>(name: string, args: Record<string, unknown>): Promise<T> {
+    await this.ready;
+    if (this.disposed) throw new Error("面板已关闭。");
+    return unwrap<T>(await this.app.callServerTool({ name, arguments: { ...args, token: this.token } }));
+  }
+  readTimeline(sessionId: string, before?: number, limit?: number): Promise<TimelineDTO> {
+    return this.call("trace_timeline", { sessionId, before, limit });
+  }
+  readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO> {
+    return this.call("trace_detail", { sessionId, eventId });
+  }
+  dispose(): void { this.disposed = true; }
+}
+
+export class PreviewTraceClient implements TraceClient {
+  private readonly token = decodeURIComponent(location.hash.slice(1));
+  private readonly requests = new Set<AbortController>();
+  private disposed = false;
+  private async get<T>(path: string, query: Record<string, unknown> = {}): Promise<T> {
+    if (this.disposed) throw new Error("面板已关闭。");
+    const url = new URL(path, location.href);
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, String(value));
+    const controller = new AbortController(); this.requests.add(controller);
+    try {
+      const response = await fetch(url, { headers: { "X-Agentus-Token": this.token }, signal: controller.signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "读取轨迹失败。");
+      return data as T;
+    } finally { this.requests.delete(controller); }
+  }
+  bootstrap(): Promise<BootstrapDTO> { return this.get("/api/bootstrap"); }
+  listSessions(): Promise<SessionSummary[]> { return this.get("/api/sessions"); }
+  readTimeline(sessionId: string, before?: number, limit?: number): Promise<TimelineDTO> {
+    return this.get("/api/timeline", { sessionId, before, limit });
+  }
+  readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO> {
+    return this.get("/api/detail", { sessionId, eventId });
+  }
+  dispose(): void {
+    this.disposed = true;
+    for (const request of this.requests) request.abort();
+    this.requests.clear();
+  }
+}

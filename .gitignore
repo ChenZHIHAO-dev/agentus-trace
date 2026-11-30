@@ -1,0 +1,66 @@
+# Local instructions and agent configuration (case-insensitive spellings).
+[Aa][Gg][Ee][Nn][Tt].[Mm][Dd]
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+[Aa][Gg][Ee][Nn][Tt][Ss].[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Ee].[Mm][Dd]
+[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd]
+[Gg][Ee][Mm][Ii][Nn][Ii].[Mm][Dd]
+*.local.md
+.codex/
+.agents/
+.claude/
+
+# Private planning, research, progress, real traces, and disposable work.
+/.local/
+/.private/
+/.scratch/
+/.tmp/
+/tmp/
+/temp/
+docs/internal/
+[Pp][Ll][Aa][Nn].[Mm][Dd]
+[Pp][Rr][Oo][Gg][Rr][Ee][Ss][Ss].[Mm][Dd]
+[Rr][Ee][Ss][Ee][Aa][Rr][Cc][Hh].[Mm][Dd]
+[Rr][Ee][Qq][Uu][Ii][Rr][Ee][Mm][Ee][Nn][Tt][Ss].[Mm][Dd]
+[Aa][Rr][Cc][Hh][Ii][Tt][Ee][Cc][Tt][Uu][Rr][Ee].[Mm][Dd]
+
+# Secrets and captured user data. Synthetic test fixtures use .json.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.har
+*.jsonl
+*.jsonl.zst
+*.jsonl.zstd
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.log.*
+
+# Dependencies, generated output, and caches.
+node_modules/
+dist/
+target/
+coverage/
+.cache/
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+Thumbs.db
+
+# Version control replaces manual backup copies.
+*.bak
+*.backup
+*.old
+*.orig
+*.rej
+*~
+
+# Disposable browser QA output; curated synthetic media goes to docs/media.
+.playwright-cli/
+/output/

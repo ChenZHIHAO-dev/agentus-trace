@@ -1,0 +1,78 @@
+# Agentus Trace
+
+[中文](README.md) | [English](README.en.md)
+
+Inspect Codex prompts, responses, public reasoning summaries, tools, file changes, and parallel spans beside the conversation.
+
+**v0.1.0 development release.** Local, read-only log visualization. No model API key, additional model calls, or traffic proxy.
+
+## Features
+
+- An official MCP Apps conversation panel, bound to the host-provided thread ID.
+- Compact stream and parallel timeline; expandable arguments, results, diffs, and retained raw structure.
+- Type filters, current-conversation search, pagination, pause-follow, and jump-to-latest.
+- Incremental JSONL and Node.js 24 Zstandard history; bounded caches and no polling when hidden.
+- Synthetic demo separated from real data.
+
+## Screenshots
+
+Synthetic data only. Switch between parallel spans and expandable tool details within the same panel.
+
+![Parallel timeline](docs/media/demo-timeline.png)
+
+<details>
+<summary>Tool arguments, results, and file changes</summary>
+
+![Tool details](docs/media/demo-details.png)
+
+</details>
+
+## Install
+
+Requires **Node.js 24+**, the Codex CLI, and a ChatGPT desktop version supporting MCP Apps conversation panels.
+
+~~~sh
+git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
+cd agentus-trace
+npm ci --ignore-scripts
+npm run build
+npm run plugin:install
+~~~
+
+Finish the current task, restart desktop, then open **执行轨迹** from the conversation content/plugin entrypoint. Placement varies by host version. Installation changes no model, authentication, or proxy settings.
+
+Native routing and restoration require validation on each desktop version. Missing host identity produces an explicit error rather than selecting another conversation.
+
+## Preview
+
+~~~sh
+npm run demo
+npm run preview -- --session <thread-id>
+~~~
+
+Open the complete local URL printed in the terminal, including its fragment token. Demo mode reads synthetic data only. A browser preview does not prove native restoration or automatic binding. Never share real-session URLs. See the [Chinese usage guide](docs/USAGE.md).
+
+## Scope
+
+Windows local build, protocol, reading, and synthetic tests are verified; macOS desktop is not device-tested. CI checks Node builds/tests on three platforms.
+
+Initial loading streams the selected file; later plain-text reads are incremental. Changed compressed files are replayed. Retains the latest 3000 events per session with an 8 MiB detail budget and 256 KiB individual string limit. UI sections render up to 50000 characters; truncation is labeled.
+
+No hidden-reasoning decryption or inference of executed tools from JS declarations. Historical transcripts do not establish every exact model request. The first metadata record must verify identity; corrupt, oversized, or mismatched inherited/fork headers are rejected. Local Codex only, not ordinary cloud ChatGPT history.
+
+## Development
+
+~~~sh
+npm run check
+python scripts/check_public_files.py --staged
+~~~
+
+DTO, DAO, service, host, and presentation boundaries remain in one small project. See the [Chinese development guide](docs/DEVELOPMENT.md).
+
+Publish only code, maintained tests, and synthetic/sanitized media. Agent instructions, private research/progress, real conversations, credentials, databases, and temporary experiments remain local.
+
+## License
+
+Original material uses [PolyForm Noncommercial 1.0.0](LICENSE): **source-available, noncommercial**, not an OSI-approved open-source license.
+
+The independently written implementation studies [Session Analyzer](https://github.com/Yijia-Zhou/session-analyzer), [Codex Trace](https://github.com/PixelPaw-Labs/codex-trace), [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), and [CC Switch](https://github.com/farion1231/cc-switch). Dependencies retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

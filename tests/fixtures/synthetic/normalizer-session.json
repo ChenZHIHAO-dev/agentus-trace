@@ -1,0 +1,16 @@
+[
+  {"timestamp":"2026-01-01T00:00:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-one"}},
+  {"timestamp":"2026-01-01T00:00:00.001Z","type":"event_msg","payload":{"type":"user_message","message":"检查合成文件"}},
+  {"timestamp":"2026-01-01T00:00:00.001Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"检查合成文件"}]}},
+  {"timestamp":"2026-01-01T00:00:01.000Z","type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"先检查文件，再汇报结果。"}],"encrypted_content":"synthetic-opaque-not-for-display"}},
+  {"timestamp":"2026-01-01T00:00:02.000Z","type":"response_item","payload":{"type":"function_call","call_id":"command-one","name":"exec_command","arguments":"{\"cmd\":\"echo synthetic\"}"}},
+  {"timestamp":"2026-01-01T00:00:02.100Z","type":"event_msg","payload":{"type":"exec_command_begin","call_id":"command-one","command":["echo","synthetic"]}},
+  {"timestamp":"2026-01-01T00:00:02.500Z","type":"event_msg","payload":{"type":"exec_command_end","call_id":"command-one","aggregated_output":"synthetic","exit_code":0,"duration":{"secs":0,"nanos":400000000}}},
+  {"timestamp":"2026-01-01T00:00:02.500Z","type":"response_item","payload":{"type":"function_call_output","call_id":"command-one","output":"Process exited with code 0\nOutput:\nsynthetic"}},
+  {"timestamp":"2026-01-01T00:00:03.000Z","type":"response_item","payload":{"type":"message","id":"answer-one","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"已检查，命令成功。"}]}},
+  {"timestamp":"2026-01-01T00:00:03.000Z","type":"event_msg","payload":{"type":"agent_message","message":"已检查，命令成功。","phase":"final_answer"}},
+  {"timestamp":"2026-01-01T00:00:03.100Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"synthetic-session","item":{"type":"AgentMessage","id":"answer-one","content":[{"type":"Text","text":"已检查，命令成功。"}]}}},
+  {"timestamp":"2026-01-01T00:00:04.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":120,"output_tokens":20}}}},
+  {"timestamp":"2026-01-01T00:00:05.000Z","type":"compacted","payload":{"message":"合成上下文压缩摘要"}},
+  {"timestamp":"2026-01-01T00:00:06.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-one","duration_ms":6000}}
+]
