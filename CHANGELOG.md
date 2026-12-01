@@ -2,6 +2,14 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 未发布 / Unreleased
+
+- 文档：README集中展示功能、预构建插件安装和日常使用，详细版本变化统一保留在本文件。
+- 说明源码下载、npm依赖、构建、插件安装与验证各步骤的职责；区分Release附件与Source code源码包。
+- 修正安装后目录保留说明：当前运行缓存可独立启动，但市场仍依赖下载目录，尚不支持安装后删除整个解压/源码目录。
+
+English: streamline onboarding and clarify the source/build/install lifecycle and current local-marketplace dependency. No installer or runtime change.
+
 ## 0.1.4
 
 - 新增当前执行卡片，显示未记录结束的调用、最近输入和有效记录；明确的exec/wait运行句柄用于排除已续读完成的旧调用。

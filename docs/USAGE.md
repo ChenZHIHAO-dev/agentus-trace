@@ -95,7 +95,7 @@
 | 原始 | 保留的JSON可读投影，可展开树、复制，并查看来源行号/类型 |
 | 计时 | 已保存开始/结束和可验证时长；缺失保持未知 |
 
-用户/助手记录提供“内容”“来源”等标签，可查看消息正文、role/channel和记录位置。窄面板会以抽屉显示详情。
+用户/Agent记录提供“内容”“来源”等标签，可查看消息正文、role/channel和记录位置。窄面板会以抽屉显示详情。
 
 ![工具参数、结果与diff检查器（合成数据）](media/demo-files.png)
 
@@ -117,22 +117,32 @@
 
 有明确父子关系的记录会提供查看子Agent的操作。进入后来源条同时说明根聊天绑定和当前子会话，点击“返回主聊天”回到原轨迹。
 
-## 下载预构建安装包
+## 首次安装：选择下载方式
 
-从[0.1.4发行页](https://github.com/ChenZHIHAO-dev/agentus-trace/releases/tag/v0.1.4)下载ZIP，解压后用终端进入该目录：
+Agentus Trace 发布的是**在 Codex 桌面聊天中使用的插件**。安装器执行一次注册和复制，日常由桌面启动插件服务，不需要另开 Agentus Trace 软件或保留终端窗口。
+
+| 下载内容 | 用途 | 安装前需要构建吗 |
+| --- | --- | --- |
+| Release 附件 `agentus-trace-<版本>.zip` | 直接使用插件，包含 `dist`、安装器和说明 | 不需要 |
+| GitHub Code 下载、git clone、Release 的 `Source code` | 修改、阅读或自行构建源码，包含 `src`、测试和开发工具 | 需要 |
+
+### 推荐：预构建插件包
+
+1. 安装 Node.js 24+，确认终端的 `codex --version` 可用。Node 是插件运行依赖，Codex CLI 用于安装与管理。
+2. 在 [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases) 下载 `agentus-trace-<版本>.zip`，例如 `agentus-trace-0.1.4.zip`。
+3. 解压到准备保留的目录，在含 `scripts`、`dist` 的那一层打开终端。
+4. 依次运行：
 
 ~~~sh
 node scripts/install.mjs
 node dist/verify-plugin.mjs
 ~~~
 
-该方式无需npm ci或build。需要本机Node24与可执行的Codex CLI。源码下载与开发安装见下一节。ZIP内的配置是可移植模板，安装器才在本机写入真实Node路径；不会把发布者的个人路径写给其他用户。
+安装器把公开运行文件准备到 `.local/install-marketplace`，用 Codex CLI 注册市场并安装到独立缓存。验证器检查安装副本的启动、版本、聊天入口和 UI 资源。预构建包不需要 npm 或 Python 开发依赖。
 
-## 第一次安装
+看到“已安装v…：实际配置启动成功”表示独立验证通过。待其他任务完成后完整退出并重新打开桌面，再按本页第一节打开轨迹。原生入口仍需在实际桌面中确认。
 
-下载源码是当前的安装途径。build生成运行产物，plugin:install将白名单文件复制到独立插件目录并注册；日常由Codex启动安装副本，不需要打开源码或运行demo。源码用于后续更新、修改和重新构建；当前Node24运行环境仍需保留。版本变化见[更新记录](../CHANGELOG.md)。
-
-需要Node.js24+、终端中codex --version可用，以及支持本地MCP Apps的桌面。
+### 可选：从源码构建安装
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
@@ -143,9 +153,28 @@ npm run plugin:install
 npm run plugin:verify
 ~~~
 
-依次完成安装依赖、构建、注册插件和验证。安装器只复制白名单产物和说明；使用当前Node绝对路径与相对args/cwd。
+- `npm ci` 下载开发和构建依赖到 `node_modules`。
+- `npm run build` 从 `src` 生成 `dist` 中的运行文件。
+- **`npm run plugin:install` 才注册并安装插件。**
+- `npm run plugin:verify` 检查安装结果，不代替安装，也不启动独立软件。
 
-看到“已安装v0.1.4：实际配置启动成功”后，等待需要保留的Agent任务结束，再完整退出并打开桌面。回到本页第一节打开入口。**已经安装、重启并看到真实记录的人无需再安装或重启。**
+各阶段的文件树和运行关系见[开发说明](DEVELOPMENT.md#源码到插件的安装流程)。
+
+## 安装后哪些文件要保留
+
+**当前安装方式请保留解压目录或源码目录，尤其是里面的 `.local/install-marketplace`。** 安装副本虽然能独立运行，但 Codex 仍记录着本地市场的来源路径；删除整个下载目录会破坏该来源。
+
+| 内容 | 是否保留 | 原因 |
+| --- | --- | --- |
+| 原 ZIP 压缩文件 | 可删除 | 解压和安装后不引用压缩文件 |
+| 当前注册的解压/源码目录 | 保留 | 包含本地市场，供插件列表、安装和后续管理使用 |
+| Codex 的插件缓存 | 保留，由 Codex 管理 | 日常实际运行的插件副本 |
+| Node.js 运行环境 | 保留 | 安装副本通过安装时的 Node 路径启动 |
+| `node_modules` 开发依赖 | 日常运行不依赖 | 再次源码构建或测试前运行 npm ci 恢复即可 |
+
+隔离验证中，移开原下载目录后，缓存副本的独立协议启动仍通过，但 `codex plugin list --marketplace agentus-local --json` 因找不到市场清单而失败。因此“缓存能运行”不能等同于“整个下载目录可以删除”。本验证使用独立 CODEX_HOME，不改用户真实配置。
+
+安装源迁入固定用户目录后，才适合承诺安装验证后可删除整个下载目录；这项便利化尚未包含在当前安装器里。
 
 ## 找不到入口或打开失败
 
@@ -154,9 +183,9 @@ npm run plugin:verify
 | 聊天标题旁的⋯没有执行轨迹 | 改看右侧新建标签页中“打开”右侧的⋯ |
 | 新标签页首页没有执行轨迹卡片 | 在“打开”右侧⋯菜单找“执行轨迹”，并按需用图钉管理快捷入口 |
 | 只在插件管理中找到Agentus Trace | 插件管理用于确认安装/启用；返回目标聊天，按本页第一节打开会话视图 |
-| 正确菜单仍没有执行轨迹 | 确认插件启用，再在源码目录运行npm run plugin:verify；不要把独立验证成功当作桌面已列出入口 |
+| 正确菜单仍没有执行轨迹 | 确认插件启用，在插件解压目录运行node dist/verify-plugin.mjs；源码安装也可用npm run plugin:verify；再检查实际桌面入口 |
 | 同版本重装提示缓存备份失败/拒绝访问 | 桌面可能占用该缓存；待运行任务结束后完整退出桌面再安装，不必停止其他Agent来强行覆盖 |
-| 验证报安装文件不存在/版本不一致 | 在源码目录运行npm run build、npm run plugin:install，再验证；需桌面重新加载时等运行任务结束后处理 |
+| 验证报安装文件不存在/版本不一致 | 预构建包重新运行安装器再验证；源码方式先build再install；桌面重新加载留待运行任务结束后处理 |
 | 打开后说宿主未提供聊天ID | 保留错误文字和桌面版本；这是原生绑定问题，不用选一个“最近聊天”顶替 |
 | 找不到记录/metadata身份不匹配 | 核对CODEX_HOME和ID；不修改原始日志，部分继承/fork格式尚未支持 |
 | 看到固定示例而非自己的聊天 | 当前是demo；从原生执行轨迹入口打开，或改用手动真实预览 |
@@ -166,13 +195,13 @@ npm run plugin:verify
 独立诊断命令：
 
 ~~~sh
-npm run plugin:verify
-npm run plugin:verify -- --session <聊天ID>
+node dist/verify-plugin.mjs
+node dist/verify-plugin.mjs --session <聊天ID>
 ~~~
 
-第二条把占位符替换为页面可复制的完整ID。第一条验证实际安装副本的启动、版本、入口声明和UI资源；第二条再读取指定聊天的最近10条，只报告数量/身份，不输出或保存正文。可用--home指定Codex目录。它们不重启桌面，也不替代真实菜单点击验收。
+第二条把占位符替换为页面可复制的完整ID。第一条验证实际安装副本的启动、版本、入口声明和UI资源；第二条再读取指定聊天的最近10条，只报告数量/身份，不输出或保存正文。源码中也可用npm run plugin:verify及npm run plugin:verify -- --session <聊天ID>执行相同检查。可用--home指定Codex目录。它们不重启桌面，也不替代真实菜单点击验收。
 
-如果v0.1.0报“目录名称无效/os error267”，升级至v0.1.4再build/install。若仍失败，反馈错误文字、版本与失败步骤；真实日志和聊天截图留本地，不直接上传GitHub。
+旧版若报“目录名称无效/os error267”，下载当前发行包重新安装，或更新源码后再build/install。若仍失败，反馈错误文字、版本与失败步骤；真实日志和聊天截图留本地，不直接上传GitHub。
 
 ### Windows重开时提示Connection for host ID local not found
 
@@ -209,7 +238,7 @@ npm run preview -- --home "/path/to/.codex" --session <聊天ID> --port 0
 
 ## 更新与读取范围
 
-从旧版更新到0.1.4，在源码目录依次运行：
+预构建包更新：下载新版本插件ZIP，解压后运行node scripts/install.mjs及node dist/verify-plugin.mjs。安装器会重新注册此次使用的本地市场目录；保留最新注册的目录。源码更新：在保留的Git仓库中运行：
 
 ~~~sh
 git pull --ff-only
@@ -219,7 +248,7 @@ npm run plugin:install
 npm run plugin:verify
 ~~~
 
-安装后关闭并重新打开“执行轨迹”。若桌面仍缓存旧界面/旧服务，待正在运行的任务结束后再重启桌面；不要中断其他Agent来更新。页面底部出现Token条、顶部能拖选，即为新界面。仅README/注释更新则无需重启。卸载在Codex Plugins中进行。只准备安装目录而不注册：npm run plugin:install -- --prepare-only。
+安装后关闭并重新打开“执行轨迹”。若桌面仍缓存旧界面/旧服务，待正在运行的任务结束后再重启桌面；不要中断其他Agent来更新。安装版本以验证器输出为准，面板能力见功能说明。仅README/注释更新则无需重启。卸载在Codex Plugins中进行。只准备安装目录而不注册：node scripts/install.mjs --prepare-only；这一步尚未安装插件。
 
 只读sessions/archived_sessions，可选session_index.jsonl只显示标题；默认CODEX_HOME或~/.codex。不读认证、不修改日志/数据库/模型/代理，不额外调用模型。
 

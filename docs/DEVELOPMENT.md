@@ -1,5 +1,49 @@
 # 开发说明
 
+## 源码到插件的安装流程
+
+产品形态是桌面聊天内的插件。源代码、插件发行包、安装源、运行缓存分别承担不同职责。
+
+| 阶段 | 操作 | 生成/使用的位置 | 是否已经安装 |
+| --- | --- | --- | --- |
+| 下载源码 | git clone 或 Source code ZIP | `src/`、`scripts/`、`tests/`、文档、package.json | 否 |
+| 安装依赖 | npm ci --ignore-scripts | 下载目录的 `node_modules/` | 否 |
+| 构建 | npm run build | 下载目录的 `dist/` | 否 |
+| 安装 | npm run plugin:install | 准备 `.local/install-marketplace/`；注册后由 Codex 写入安装缓存与启用配置 | 是，命令成功后 |
+| 验证 | npm run plugin:verify | 启动已安装缓存中的 MCP，检查版本、入口与 UI | 验证已安装结果 |
+| 日常使用 | 在目标聊天打开“执行轨迹” | 桌面启动安装缓存中的 Node 服务，界面在宿主面板展示 | 使用已安装副本 |
+
+源码到安装副本的目录示意：
+
+~~~text
+下载的源码目录/
+├── src/                         开发源码
+├── scripts/                     构建、安装、验证、打包工具
+├── tests/                       永久测试
+├── node_modules/                npm ci产生的开发/构建依赖
+├── dist/                        build生成的运行文件
+└── .local/install-marketplace/   当前安装器准备并注册的本地市场
+
+CODEX_HOME（默认 ~/.codex）/
+├── config.toml                  Codex记录市场来源与插件启用状态
+└── plugins/cache/agentus-local/agentus-trace/<版本>/
+    ├── .codex-plugin/plugin.json
+    ├── .mcp.json                 安装时写入本机Node路径，cwd相对缓存根
+    └── dist/                    实际运行文件，无需源码和node_modules
+~~~
+
+`npm ci` 只是依赖安装，`build` 只是编译；二者都不调用插件注册。`plugin:install` 通过 Codex CLI 注册市场并安装，`plugin:verify` 单独启动缓存检查，不代表原生菜单点击已验收。`--prepare-only` 仅准备市场目录，尚未注册安装。
+
+预构建发行包已经包含 `dist` 和打包后的验证器。普通用户下载 Release 附件，直接运行 `node scripts/install.mjs` 与 `node dist/verify-plugin.mjs`，跳过依赖下载和构建；日常仍在桌面内使用同一个插件。
+
+### 当前下载目录与缓存的依赖
+
+当前安装器把市场放在下载目录的 `.local/install-marketplace`，Codex配置保留该来源路径。Node服务的运行入口在缓存内，所以无需打开源码或保留安装终端；市场管理却仍依赖下载目录。
+
+隔离CODEX_HOME验证了两种结果：移开下载目录后，缓存的独立MCP验证通过；插件列表则因市场清单路径失效而报错。从另一个目录再次运行安装器能更新市场来源。当前可删除原压缩包，解压/源码目录应保留，不能仅凭缓存独立运行就承诺整目录可删。
+
+官方[插件打包说明](https://developers.openai.com/plugins/build/plugins#how-local-marketplaces-work)区分市场与安装缓存；[CLI命令说明](https://learn.chatgpt.com/docs/developer-commands#codex-plugin-marketplace)说明市场注册和插件安装是不同操作。本文的具体路径和行为以本项目安装器及隔离CLI验证为准。
+
 ## 源码阅读路线
 
 先完整走一次[使用流程](USAGE.md#已安装打开当前聊天的轨迹)，再按下面顺序读源码。初次阅读不需要从文件系统细节开始。下表文件位于克隆的源码目录；安装缓存只含运行产物，也可在[GitHub源码目录](https://github.com/ChenZHIHAO-dev/agentus-trace/tree/main/src)在线阅读。
@@ -29,7 +73,20 @@
 
 ## 命令
 
-Node.js24+；Python3仅用于开发期发布检查，产品运行时不依赖Python。
+Node.js24+；Python3仅用于开发期发布检查和ZIP打包，产品运行时不依赖Python。
+
+从源码安装插件：
+
+~~~sh
+git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
+cd agentus-trace
+npm ci --ignore-scripts
+npm run build
+npm run plugin:install
+npm run plugin:verify
+~~~
+
+源码检查：
 
 ~~~sh
 npm ci --ignore-scripts
