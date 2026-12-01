@@ -121,7 +121,8 @@ html,body,#app{height:100%;min-height:0;margin:0}
 
 /* 指针框选只影响阅读状态，覆盖三轨且不阻塞色块点击。 */
 .at-overview-plot{position:relative;touch-action:none;user-select:none}
-.at-range-band{position:absolute;top:0;bottom:0;pointer-events:none;background:color-mix(in srgb,var(--a) 16%,transparent);border-left:3px solid var(--a);border-right:3px solid var(--a);z-index:3}
+.at-range-layer{position:absolute;top:0;bottom:0;right:0;pointer-events:none;z-index:3}
+.at-range-band{position:absolute;min-width:1px;top:0;bottom:0;pointer-events:none;background:color-mix(in srgb,var(--a) 16%,transparent);border-left:3px solid var(--a);border-right:3px solid var(--a);z-index:3}
 .at-overview-mark.is-in-range{opacity:1;outline:1px solid var(--a);outline-offset:1px}
 .at-overview-mark.is-outside-range{opacity:.22}
 .at-event-trigger.is-in-range{background:color-mix(in srgb,var(--a) 12%,var(--p));border-left-color:var(--a)}

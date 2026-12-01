@@ -429,13 +429,15 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       node.classList.toggle("is-in-range", ids.has(node.dataset.eventId!));
       node.classList.toggle("is-outside-range", ids.size > 0 && !ids.has(node.dataset.eventId!));
     }
-    overview.querySelector(".at-range-band")?.remove();
+    overview.querySelector(".at-range-layer")?.remove();
     const plot = overview.querySelector<HTMLElement>(".at-overview-plot"), track = overview.querySelector<HTMLElement>(".at-overview-track"), range = state?.range;
     if (plot && track && range && range.layout === state?.layout) {
-      const band = element("div", "at-range-band"), rect = track.getBoundingClientRect(), parent = plot.getBoundingClientRect();
-      band.style.left = (rect.left - parent.left + rect.width * range.from / 100) + "px";
-      band.style.width = Math.max(1, rect.width * (range.to - range.from) / 100) + "px";
-      plot.append(band);
+      const layer = element("div", "at-range-layer"), band = element("div", "at-range-band");
+      layer.style.left = (track.getBoundingClientRect().left - plot.getBoundingClientRect().left) + "px";
+      // 选区相对轨道使用百分比，侧栏调整宽度时仍与色块对齐，无需持续resize监听。
+      band.style.left = range.from + "%";
+      band.style.width = (range.to - range.from) + "%";
+      layer.append(band); plot.append(layer);
     }
   }
   function renderRangeInspector(state: ReadingState): void {
