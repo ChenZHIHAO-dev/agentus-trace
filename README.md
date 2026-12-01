@@ -60,6 +60,8 @@ npm run plugin:verify
 
 看到“已安装v0.1.3：实际配置启动成功”后，等待正在运行的任务结束，再完整退出并重新打开桌面。然后按本页最上方的步骤进入“执行轨迹”。**已经安装并重启的人直接打开入口，无需重复安装。**
 
+**Windows 重开提示 `Connection for host ID local not found`？** 完整退出后，等待任务管理器中的 ChatGPT 桌面主进程结束，再重新打开；窗口关闭时后台退出可能仍未完成。此签名已有[宿主问题报告](https://github.com/openai/codex/issues/62722)，详见[重开异常排查](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found)。
+
 plugin:verify检查独立安装服务；“从桌面菜单打开并显示真实记录”才是原生使用的确认步骤。具体输出含义与找不到入口时的处理见 [使用说明](docs/USAGE.md#找不到入口或打开失败)。
 
 ## 三种打开方式分别看谁？

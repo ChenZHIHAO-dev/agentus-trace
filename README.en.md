@@ -60,6 +60,8 @@ npm run plugin:verify
 
 After verification succeeds, let running tasks finish, fully quit and reopen desktop, then follow the launch steps above. Already installed and restarted? Open the entrypoint directly.
 
+**Windows relaunch shows `Connection for host ID local not found`?** Fully quit, then wait for the ChatGPT desktop main process to exit in Task Manager before reopening. Closing the window may leave shutdown work in progress. This signature is reported in an [upstream desktop issue](https://github.com/openai/codex/issues/62722); see the [Chinese troubleshooting steps](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found). This is a workaround to try, not a verified fix for every occurrence.
+
 plugin:verify validates an independent installed service. Native use is confirmed by opening the desktop entrypoint and seeing the intended real record.
 
 ## Which conversation am I viewing?
