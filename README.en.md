@@ -2,36 +2,42 @@
 
 [中文](README.md) | [English](README.en.md)
 
-Inspect Codex prompts, responses, public reasoning summaries, tools, file changes, and parallel spans beside the conversation.
+Inspect prompts, Agent output, public reasoning summaries, tool arguments/results, diffs, and child agents inside the current local Codex conversation.
 
-**v0.1.1 development release.** Local, read-only log visualization. No model API key, additional model calls, or traffic proxy.
+**v0.1.1 development release.** Local and read-only, with no model API key or additional model calls.
 
-## Features
+## Already installed and restarted? Open it here
 
-- An official MCP Apps conversation panel, bound to the host-provided thread ID.
-- Input/model/tool overview, compact turn-grouped ledger, and a right-side inspector.
-- Arguments, results, diffs, original JSON, provenance, recorded timing, actor lanes, and explicit child-agent navigation.
-- Host-provided fonts, colors, and theme with compact controls and line icons.
-- Type filters, current-conversation search, pagination, pause-follow, and jump-to-latest.
-- Incremental JSONL and Node.js 24 Zstandard history; bounded caches and no polling when hidden.
-- Synthetic demo separated from real data.
+**Open a Codex conversation → open a new tab in its right panel → ⋯ beside “打开” (Open) → “执行轨迹” (Execution trace).**
 
-## Screenshots
+1. Select the Codex conversation from the project/task sidebar.
+2. Click **＋** in its right-panel tab bar to open a new tab.
+3. Click **⋯ beside the “打开” heading** on the new-tab page.
+4. Select **执行轨迹**.
+5. Look for **已绑定当前聊天** (Bound to current conversation), then check the title and ID.
 
-Fixed synthetic data only. The overview, turn ledger, and inspector share the selected step.
+The overflow menu beside the conversation title is a different menu.
 
-![Parallel timeline](docs/media/demo-timeline.png)
+![Windows native new-tab launch menu](docs/media/native-entry-menu.png)
 
-<details>
-<summary>Tool arguments, results, and file changes</summary>
+This Windows screenshot contains generic controls only. If an **执行轨迹** shortcut card is already present, click it directly. The pin controls manage new-tab shortcuts.
 
-![Tool details](docs/media/demo-details.png)
+Desktop launches the plugin service for daily use; you do not need npm run demo, npm run preview, or npm start. See the [Chinese step-by-step guide](docs/USAGE.md).
 
-</details>
+## Inspect a run
 
-## Install
+- Use the turn-grouped ledger or input/model/tool overview to select a step.
+- Inspect arguments, results, diffs, original records, and recorded timing on the right.
+- Selecting details or scrolling up keeps live refresh active; **暂停刷新** pauses reads.
+- Search/filter the loaded window, load older records, jump to latest, or enter an explicitly linked child agent and return.
 
-Requires **Node.js 24+**, the Codex CLI, and a ChatGPT desktop version supporting MCP Apps conversation panels.
+The following trace screenshot uses synthetic data, separately from the native launcher screenshot above.
+
+![Trace and tool inspector, synthetic data](docs/media/demo-details.png)
+
+## First installation
+
+Requires **Node.js 24+**, the **Codex CLI** available in the terminal, and a desktop version supporting local MCP Apps conversation views. Local Codex records only; ordinary cloud ChatGPT history is not supported.
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
@@ -42,50 +48,46 @@ npm run plugin:install
 npm run plugin:verify
 ~~~
 
-Wait for running tasks to finish, restart desktop, then open **执行轨迹** from the current conversation view/plugin entrypoint. Placement varies by host version. Installation changes no model, authentication, or proxy settings.
+After verification succeeds, let running tasks finish, fully quit and reopen desktop, then follow the launch steps above. Already installed and restarted? Open the entrypoint directly.
 
-Native routing and restoration require validation on each desktop version. Missing host identity produces an explicit error rather than selecting another conversation.
+plugin:verify validates an independent installed service. Native use is confirmed by opening the desktop entrypoint and seeing the intended real record.
 
-## Data source
+## Which conversation am I viewing?
 
-| Entry | Data | Follows the selected desktop chat? |
+| Entry | Source | Purpose |
 | --- | --- | --- |
-| Native conversation entrypoint | Local record bound to host threadId | Intended per-chat binding; desktop switching still needs validation |
-| npm run preview | Explicitly selected real record | No |
-| npm run demo | Fixed synthetic fixture | No real conversations are read or monitored |
-
-Running the demo does not embed the plugin. Native use requires installation and desktop loading, followed by opening the conversation entrypoint.
-
-## Preview
+| Native 执行轨迹 entrypoint | Record bound to host-provided current thread ID | Daily use; no manual ID |
+| npm run preview | Real record selected manually or by explicit ID | Inspection; does not track desktop selection |
+| npm run demo | Fixed synthetic fixture | UI demonstration; reads no real chats |
 
 ~~~sh
+npm run preview
 npm run demo
-npm run preview -- --session <thread-id>
 ~~~
 
-Open the complete local URL printed in the terminal, including its fragment token. Demo mode reads synthetic data only. A browser preview does not prove native restoration or automatic binding. Never share real-session URLs. See the [Chinese usage guide](docs/USAGE.md).
+Open the complete local URL printed by the chosen command. Complete npm ci and build first. Ctrl+C stops the preview process.
 
-## Scope
+## Validation and limits
 
-Windows build, actual installed-descriptor launch, protocol, reading, and synthetic tests are verified; macOS desktop is not device-tested. CI checks Node builds/tests on three platforms.
+Opening the native entrypoint and reading the current real conversation is confirmed on Windows. Cross-chat restoration, multi-window behavior, and macOS desktop still need separate validation. Three-platform CI validates Node builds/tests.
 
-Initial loading streams the selected file; later plain-text reads are incremental. Changed compressed files are replayed. Retains the latest 3000 events per session with an 8 MiB detail budget and 256 KiB individual string limit. UI sections render up to 50000 characters; truncation is labeled.
+The selected file is initially streamed; later plain-text reads are incremental. Changed compressed records are replayed. Retains the latest 3000 events per session, an 8 MiB detail budget, 256 KiB individual strings, and 50000 rendered characters per UI section. Omission/truncation is labeled.
 
-No hidden-reasoning decryption or inference of executed tools from JS declarations. Historical transcripts do not establish every exact model request. The first metadata record must verify identity; corrupt, oversized, or mismatched inherited/fork headers are rejected. Optional session_index.jsonl supplies display titles only, never identity. Local Codex only, not ordinary cloud ChatGPT history.
+Only saved readable fields and public summaries are displayed. No hidden-reasoning decryption or inference of execution from JS declarations. Ordinary logs may lack exact request snapshots or tool schemas; missing data stays unavailable.
 
-## Development
+## Read the source
+
+Start with the [Chinese source-reading guide](docs/DEVELOPMENT.md#源码阅读路线), then [contracts](https://github.com/ChenZHIHAO-dev/agentus-trace/blob/main/src/core/contracts.ts), [CLI assembly](https://github.com/ChenZHIHAO-dev/agentus-trace/blob/main/src/cli.ts), and [native binding](https://github.com/ChenZHIHAO-dev/agentus-trace/blob/main/src/host/codex/mcp-server.ts). Key transitions have Chinese comments.
 
 ~~~sh
 npm run check
 python scripts/check_public_files.py --staged
 ~~~
 
-DTO, DAO, service, host, and presentation boundaries remain in one small project. See the [Chinese development guide](docs/DEVELOPMENT.md).
+Publish code, maintained tests, and approved media only. Agent instructions, private research/progress, real chats, credentials, and disposable experiments stay local.
 
-Publish only code, maintained tests, and synthetic/sanitized media. Agent instructions, private research/progress, real conversations, credentials, databases, and temporary experiments remain local.
+## License and references
 
-## License
+Original material uses [PolyForm Noncommercial 1.0.0](LICENSE): **source-available, noncommercial**, not an OSI-approved license.
 
-Original material uses [PolyForm Noncommercial 1.0.0](LICENSE): **source-available, noncommercial**, not an OSI-approved open-source license.
-
-The independently written implementation studies [OpenCode](https://github.com/anomalyco/opencode), [Session Analyzer](https://github.com/Yijia-Zhou/session-analyzer), [Codex Trace](https://github.com/PixelPaw-Labs/codex-trace), [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), and [CC Switch](https://github.com/farion1231/cc-switch). Dependencies retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The independently written implementation studies [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), [OpenCode](https://github.com/anomalyco/opencode), [Session Analyzer](https://github.com/Yijia-Zhou/session-analyzer), [Codex Trace](https://github.com/PixelPaw-Labs/codex-trace), and [CC Switch](https://github.com/farion1231/cc-switch). Dependencies retain their original rights; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

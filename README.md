@@ -2,36 +2,42 @@
 
 [中文](README.md) | [English](README.en.md)
 
-在 Codex 聊天旁边查看提问、Agent 回复、公开推理摘要、工具参数与结果、文件修改和并行时间线。
+在 ChatGPT/Codex 桌面的**当前 Codex 聊天内**查看执行轨迹：用户提问、Agent 输出、公开推理摘要、工具参数与结果、文件 diff 和子 Agent。
 
-**v0.1.1 开发版**。本地只读日志可视化，不需要模型 API Key，不额外调用模型，也不代理模型通信。
+**v0.1.1 开发版**，本地只读，无需模型 API Key，也不额外调用模型。
 
-## 首版功能
+## 已安装并重启：现在从哪里打开？
 
-- 官方 MCP Apps 聊天面板入口，以宿主提供的聊天 ID 绑定记录。
-- 顶部输入／模型／工具三轨概览，按轮次排列的紧凑记录与右侧步骤检查器。
-- 工具参数、结果、diff、原始JSON、来源与已记录计时；可切换参与者并行视图，进入明确关联的子Agent并返回主聊天。
-- 跟随宿主提供的字体、颜色和主题，使用紧凑按钮与线性图标。
-- 类型筛选、当前会话搜索、历史分页、暂停跟随和回到最新。
-- JSONL 增量读取与 Node.js 24 Zstandard 压缩历史；有限缓存，隐藏时不持续轮询。
-- 合成演示与真实数据分离。
+**进入目标聊天 → 右侧面板新建标签页 →「打开」右侧的「⋯」→「执行轨迹」。**
 
-## 效果预览
+1. 在左侧项目/任务列表中，打开你要查看的 **Codex 聊天**。
+2. 在该聊天的右侧面板，点击标签栏的 **＋**，进入“新建标签页”。
+3. 找到页面中的 **“打开”** 标题，点击它右侧的 **⋯**。
+4. 点击菜单里的 **“执行轨迹”**。
+5. 面板显示 **“已绑定当前聊天”** 后，核对聊天标题与 ID，再查看记录。
 
-以下截图全部使用固定合成数据。顶部概览、轮次列表和右侧详情共享同一选中步骤。
+这里的⋯位于**新建标签页的“打开”区域**。聊天标题附近的⋯是另一个菜单。
 
-![Parallel timeline](docs/media/demo-timeline.png)
+![新建标签页中“打开”右侧的菜单：执行轨迹](docs/media/native-entry-menu.png)
 
-<details>
-<summary>工具参数、结果与文件修改</summary>
+上图是 Windows 桌面实际入口，只包含通用菜单，没有聊天内容。如果首页已经有 **“执行轨迹”卡片**，直接点击卡片即可；菜单右侧的图钉用于管理快捷入口。
 
-![Tool details](docs/media/demo-details.png)
+日常使用由桌面自动启动插件服务，**不用再运行 npm run demo、npm run preview 或 npm start**。完整操作见 [使用说明](docs/USAGE.md)。
 
-</details>
+## 打开后怎么看？
 
-## 安装到 Codex
+- **看执行顺序**：按轮次查看用户、助手、推理摘要与工具记录，点击顶部“输入／模型／工具”概览定位步骤。
+- **看具体操作**：点击一条工具记录，在右侧查看“参数”“结果”“原始”“计时”；文件修改显示 diff。
+- **看正在执行的工具**：保持刷新开启。选中详情或向上阅读不会停止刷新；“暂停刷新”才会停止读取。
+- **看更多记录**：搜索/筛选作用于已加载窗口；点击加载更早记录，或“回到最新”。明确关联的子 Agent 可进入并返回主聊天。
 
-需要 **Node.js 24+**、可用的 Codex CLI，以及支持 MCP Apps 聊天面板的 ChatGPT 桌面版本。
+以下轨迹截图使用合成数据；它展示界面功能，与上面的真实宿主入口截图分开。
+
+![紧凑轨迹与右侧工具检查器（合成数据）](docs/media/demo-details.png)
+
+## 第一次安装
+
+需要 **Node.js 24+**、终端可运行的 **Codex CLI**，以及支持本地 MCP Apps 会话视图的桌面版本。仅适配本机 Codex 记录，不读取普通云端 ChatGPT 聊天历史。
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
@@ -42,57 +48,48 @@ npm run plugin:install
 npm run plugin:verify
 ~~~
 
-等待其他运行中的任务结束后，再重启桌面应用，在当前聊天的会话视图／插件入口打开 **执行轨迹**。位置取决于宿主版本。安装器只注册本插件，不修改模型、认证或网络代理配置。
+看到“已安装v0.1.1：实际配置启动成功”后，等待正在运行的任务结束，再完整退出并重新打开桌面。然后按本页最上方的步骤进入“执行轨迹”。**已经安装并重启的人直接打开入口，无需重复安装。**
 
-原生入口与切换恢复仍需具体桌面版本实机验收；安装成功不等于全部宿主兼容。缺少可信聊天 ID 时明确提示，不猜测另一条聊天。
+plugin:verify检查独立安装服务；“从桌面菜单打开并显示真实记录”才是原生使用的确认步骤。具体输出含义与找不到入口时的处理见 [使用说明](docs/USAGE.md#找不到入口或打开失败)。
 
-## 数据来自哪里
+## 三种打开方式分别看谁？
 
-| 打开方式 | 数据 | 是否自动绑定当前聊天 |
+| 方式 | 数据来源 | 用途 |
 | --- | --- | --- |
-| 桌面聊天内的“执行轨迹”入口 | 宿主threadId对应的本地记录 | 设计为绑定该聊天；实际桌面切换仍待验收 |
-| npm run preview | 明确ID或手动选择的真实记录 | 否，不跟随桌面选中项 |
-| npm run demo | 固定合成示例 | 否，不读取或监视任何真实聊天 |
+| 聊天内的“执行轨迹” | 宿主提供的当前聊天ID对应的本地记录 | 日常使用，无需手填ID |
+| npm run preview | 你在下拉框选择或明确指定ID的真实记录 | 手动查看/排查，不随桌面选中聊天变化 |
+| npm run demo | 固定合成会话 | 体验界面，不读取或监视真实聊天 |
 
-**运行demo不会把插件嵌入桌面。** 原生插件需要安装、由桌面加载，并从聊天内入口打开。
-
-## 演示与手动预览
+手动预览和演示分别执行下列命令，再打开终端输出的完整本地地址：
 
 ~~~sh
+npm run preview
 npm run demo
 ~~~
 
-打开终端给出的完整本地地址，展示人工构造的会话，不读取真实数据。网页预览不代表原生插件自动跟随已通过。
+首次安装后才运行这些命令时，先完成上面的npm ci和build。预览终端按Ctrl+C停止。
 
-手动查看真实记录：
+## 验证范围与数据边界
 
-~~~sh
-npm run preview -- --session <聊天ID>
-~~~
+已确认 **Windows 桌面按上述入口打开并显示当前聊天真实记录**，也已验证安装配置、MCP Apps桥接与日志读取。跨聊天切换/重启恢复、多窗口以及macOS桌面仍需分别验收；三平台CI只证明Node构建与测试通过。
 
-也可在 Codex 内置浏览器打开该地址。仅监听回环地址，访问令牌位于 URL 片段；不要转发真实会话地址。详见 [使用说明](docs/USAGE.md)。
+首次流式遍历所选日志，之后明文增量读取，压缩变化回放。每会话保留最近3000事件、8MiB详情，单文本256KiB，UI每段最多50000字符；省略/截断会标注。
 
-## 边界
+只显示已保存的可读字段和公开推理摘要，不解密隐藏推理，不从JS声明推断实际执行。普通日志不一定包含每次完整请求或工具Schema；缺失字段显示“未记录”。
 
-Windows 本地构建、实际安装配置启动、协议、日志读取与合成测试已验证；macOS 桌面尚未实机验收。CI 分别检查三平台的 Node 构建与测试。
+## 阅读源码与开发
 
-首次打开流式遍历所选日志；之后明文只读新增，压缩变化需回放。每会话保留最近3000个事件，详情正文预算8MiB，单段文本256KiB；UI每段最多呈现50000字符，截断均标明。
-
-不解密隐藏推理，不把JS声明当实际执行，不能从历史转录恢复每次请求的精确上下文。首条 metadata 必须可验证；坏头、超限或身份不匹配的继承/fork日志明确报错。聊天标题可取自本地session_index.jsonl，标题不参与身份绑定。当前只适配本地Codex，不读取普通云端ChatGPT历史。
-
-## 开发与发布边界
+先看 [源码阅读路线](docs/DEVELOPMENT.md#源码阅读路线)，再从 [数据合同](https://github.com/ChenZHIHAO-dev/agentus-trace/blob/main/src/core/contracts.ts)、[程序入口](https://github.com/ChenZHIHAO-dev/agentus-trace/blob/main/src/cli.ts)、[宿主聊天绑定](https://github.com/ChenZHIHAO-dev/agentus-trace/blob/main/src/host/codex/mcp-server.ts) 顺着读。关键状态转换附有中文注释。
 
 ~~~sh
 npm run check
 python scripts/check_public_files.py --staged
 ~~~
 
-按 DTO、DAO、服务、宿主和展示层划分，保持一个小项目。参见 [开发说明](docs/DEVELOPMENT.md)。
+源码、永久测试和可公开媒体进入Git；AGENTS、详细私人研究/进度、真实聊天、凭据和临时实验留在本地。
 
-只公开源码、永久测试和合成/脱敏媒体。AGENTS、详细研究/进度、真实会话、凭据、数据库及临时实验保留本地。
+## 授权与参考
 
-## 授权与致谢
+原创部分采用 [PolyForm Noncommercial 1.0.0](LICENSE)：**源码公开、非商业授权 / source-available**，不是OSI批准的开源许可。
 
-原创部分采用 [PolyForm Noncommercial 1.0.0](LICENSE)：**源码公开、非商业授权 / source-available**，不是 OSI 批准的开源许可。
-
-学习参考 [OpenCode](https://github.com/anomalyco/opencode)、[Session Analyzer](https://github.com/Yijia-Zhou/session-analyzer)、[Codex Trace](https://github.com/PixelPaw-Labs/codex-trace)、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 [CC Switch](https://github.com/farion1231/cc-switch) 的事件组织与阅读思路；实现独立编写。依赖保留原许可，见 [第三方声明](THIRD_PARTY_NOTICES.md)。
+学习参考 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、[OpenCode](https://github.com/anomalyco/opencode)、[Session Analyzer](https://github.com/Yijia-Zhou/session-analyzer)、[Codex Trace](https://github.com/PixelPaw-Labs/codex-trace) 和 [CC Switch](https://github.com/farion1231/cc-switch)。实现独立编写，依赖保留原许可，见 [第三方声明](THIRD_PARTY_NOTICES.md)。

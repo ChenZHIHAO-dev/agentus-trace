@@ -1,6 +1,8 @@
-/** 前后端共享 DTO。原始记录留在 DAO，列表只传摘要，展开后才读取详情。 */
+/** 前后端共享的数据合同：列表只传摘要，选中后才请求详情；此层没有 IO 或宿主依赖。 */
 export type TraceKind = "user" | "assistant" | "reasoning" | "tool" | "context" | "system";
+/** 最后一次有证据的记录状态，不保证对应进程此刻仍在运行。 */
 export type TraceStatus = "recorded" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
+/** 行号针对当前来源 generation；换源后不能用旧引用定位新文件。 */
 export interface RawReference { line: number; recordType: string; }
 export interface SessionSummary {
   id: string; title: string; cwd: string; model?: string; startedAt: string;
@@ -14,15 +16,18 @@ export interface TraceEventDTO {
   /** 仅携带记录中实际存在的字段；model是已保存上下文，不推断请求内容。 */
   channel?: string; model?: string; usage?: Record<string, unknown>; sourceTypes?: string[];
 }
+/** raw 是省略加密/媒体字段且受预算限制的可读投影，不是完整原始日志副本。 */
 export interface TraceDetailDTO {
   event: TraceEventDTO; input?: unknown; output?: unknown; raw: unknown[];
   metadata?: Record<string, unknown>;
 }
+/** revision 随内容更新，generation 随换源变化；nextBefore 是当前保留窗口的页游标。 */
 export interface TimelineDTO {
   session: SessionSummary; events: TraceEventDTO[]; total: number;
   hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[];
 }
 export interface BootstrapDTO { session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
+/** UI 只通过此接口读数；原生 MCP 和手动 HTTP 预览各自实现，均不经模型刷新。 */
 export interface TraceClient {
   bootstrap(): Promise<BootstrapDTO>;
   listSessions(): Promise<SessionSummary[]>;

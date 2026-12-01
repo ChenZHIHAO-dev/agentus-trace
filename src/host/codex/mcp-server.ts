@@ -15,6 +15,7 @@ interface Scope { threadId: string; token: string; }
 /** 身份来自宿主元数据；UI只能带回已绑定的能力令牌，不能任意指定另一个聊天。 */
 export class ConversationBindings {
   private readonly scopes = new Map<string, Scope>();
+  // 首次绑定只接受宿主注入的 threadId，随机令牌由此固定其可读根会话。
   open(meta: Meta): Scope {
     const threadId = typeof meta?.threadId === "string" ? meta.threadId : undefined;
     if (!threadId) throw new Error("宿主未提供当前聊天 ID。请在 Codex 聊天内打开“执行轨迹”，或先使用明确标注的本地预览。");
@@ -23,6 +24,7 @@ export class ConversationBindings {
     if (this.scopes.size > 64) this.scopes.delete(this.scopes.keys().next().value!);
     return scope;
   }
+  // UI 携带已有令牌续读；宿主再次提供 threadId 时交叉核验，拒绝把 A 的令牌用于 B。
   require(token: string, meta: Meta): Scope {
     const scope = this.scopes.get(token);
     if (!scope) throw new Error("轨迹面板绑定已失效，请重新打开面板。");
@@ -44,11 +46,13 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
   const errorResult = (error: unknown) => ({
     isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "读取轨迹失败。" }],
   });
+  // 前端子任务按钮不是授权依据；服务端仍须验证它属于已绑定根会话的明确父子链。
   async function select(scope: Scope, requested?: string): Promise<string> {
     if (!requested || requested === scope.threadId) return scope.threadId;
     if (await reader.isRelatedTo?.(scope.threadId, requested)) return requested;
     throw new Error("该会话不属于当前聊天或其明确关联的子任务。");
   }
+  // app-only 工具直接供面板调用；刷新不发送新用户消息，也不让模型代为读数。
   server.registerTool("trace_open", {
     title: "执行轨迹", description: "在当前聊天旁边查看用户提问、Agent 消息、工具调用和执行结果。",
     inputSchema: {}, annotations,
@@ -68,6 +72,7 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
       }, _meta: { binding: scope } };
     } catch (error) { return errorResult(error); }
   });
+  // 后续每个入口先验令牌与会话边界，再进入 Service 和只读 DAO。
   const common = { token: z.string().min(1), sessionId: z.string().optional() };
   server.registerTool("trace_timeline", {
     title: "读取轨迹", description: "读取当前绑定聊天的有限轨迹，供面板刷新和历史分页。",

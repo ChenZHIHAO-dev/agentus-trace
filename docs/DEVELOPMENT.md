@@ -1,5 +1,32 @@
 # 开发说明
 
+## 源码阅读路线
+
+先完整走一次[使用流程](USAGE.md#已安装打开当前聊天的轨迹)，再按下面顺序读源码。初次阅读不需要从文件系统细节开始。下表文件位于克隆的源码目录；安装缓存只含运行产物，也可在[GitHub源码目录](https://github.com/ChenZHIHAO-dev/agentus-trace/tree/main/src)在线阅读。
+
+| 顺序 | 文件 / 核心入口 | 读完要理解的问题 |
+| --- | --- | --- |
+| 1 | [core/contracts.ts](../src/core/contracts.ts) | 列表事件、按需详情、revision/generation分别表示什么？ |
+| 2 | [cli.ts](../src/cli.ts) 的main | 同一套服务怎样装配成原生MCP、手动预览或固定demo？ |
+| 3 | [host/codex/mcp-server.ts](../src/host/codex/mcp-server.ts) 的createTraceServer、ConversationBindings | 点击原生入口后，宿主threadId怎样换成受限token？ |
+| 4 | [reader/trace-service.ts](../src/reader/trace-service.ts) 的readTimeline、readDetail | 怎样串行刷新、分页、缓存，并限制子会话访问？ |
+| 5 | [adapters/codex/session-repository.ts](../src/adapters/codex/session-repository.ts) 的readIncremental | 怎样验证日志身份，只读新增字节，并保留UTF8半行？ |
+| 6 | [adapters/codex/normalizer.ts](../src/adapters/codex/normalizer.ts) 的ingest、message、toolResponse | 怎样归并镜像消息、配对工具调用与结果，保留可读原始引用？ |
+| 7 | [ui/main.ts](../src/ui/main.ts)、[ui/transport.ts](../src/ui/transport.ts) | 原生App桥与HTTP预览怎样共用TraceClient？ |
+| 8 | [ui/viewer.ts](../src/ui/viewer.ts)、[ui/view-model.ts](../src/ui/view-model.ts) | 怎样把DTO投影成轮次/三轨/检查器，并处理暂停与过期响应？ |
+
+一次原生打开的调用链：点击“执行轨迹” → trace_open接收宿主_meta.threadId → 返回UI与绑定token → NativeTraceClient调用trace_timeline → TraceService → DAO增量读取 → Normalizer生成DTO → viewer渲染。点击某行时才调用trace_detail读取详情。
+
+几个容易混淆的地方：
+
+- threadId来自宿主；标题/目录仅显示。token只允许根聊天及经验证的明确子链，不能按任意UI输入读取其他聊天。
+- revision表示内容更新，generation表示源文件被替换/截断；后者需要丢弃旧分页、选中项与在途响应。
+- paused控制是否读取；follow控制是否自动滚动。阅读旧窗口时保留窗口，只更新已有事件和选中详情。
+- 工具“未返回”不能用参数冒充结果；缺schema与本地预算省略分开表示。
+- raw是有界可读投影；opaque加密字段不还原，工具arguments原字符串可在保留的raw中检查。
+
+新增中文注释放在这些边界与状态转换处，不改变业务行为，也不逐行复述简单赋值。
+
 ## 命令
 
 Node.js24+；Python3仅用于开发期发布检查，产品运行时不依赖Python。
@@ -46,7 +73,7 @@ revision是内容更新，generation是源文件替换/截断。新generation必
 
 Windows真实读取烟测只报告数量、类别、耗时、增量字节和内存，不保存/上传原始对话。公开截图只使用demo。
 
-CI检查Node层；真实桌面入口、聊天切换、隐藏恢复和进程实例数需各平台单独验收，不得把合成宿主测试写成桌面通过。
+Windows Desktop 26.1120.6357.0（runtime 0.171.0-alpha.13.2）中，“新建标签页→打开旁⋯→执行轨迹”已实际打开并显示当前真实记录，宿主日志亦有ready/trace_open/后续读取证据。跨聊天切换、隐藏恢复、多窗口及macOS桌面需单独验收；CI只检查Node层，合成宿主不能代替这些验收。
 
 ## 分发和贡献
 
@@ -81,4 +108,4 @@ legacy .codex-plugin/plugin.json + .mcp.json使用args ./dist/server.mjs和cwd .
 - [OpenCode Code Mode](https://github.com/anomalyco/opencode/blob/095d8634f8ffb5041b74726b4fe7c0f76efb7c5d/packages/session-ui/src/timeline-next/codemode.ts)：从运行时metadata得到子工具，不能从JS声明推断执行。
 - [官方legacy加载器](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/codex-mcp/src/plugin_config.rs#L254)：相对cwd基于插件安装根解析。
 
-这些项目拥有自己的客户端与运行时，不能用其tab/路由实现证明Codex允许任意UI注入。真实宿主菜单、metadata实传、A/B切换和生命周期验收单独记录。
+这些项目拥有自己的客户端与运行时，不能用其tab/路由实现证明Codex允许任意UI注入。Windows当前聊天入口和metadata实传已有确认；A/B切换与完整生命周期仍单独验收。

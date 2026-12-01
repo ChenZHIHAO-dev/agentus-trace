@@ -7,9 +7,11 @@ interface Reader {
   readTimeline(id: string, before?: number, limit?: number): Promise<TimelineDTO>;
   readDetail(id: string, eventId: string): Promise<TraceDetailDTO>;
 }
+/** 手动预览可明确选择本地记录，但选择结果不是桌面当前聊天的身份通知。 */
 export async function startPreviewServer(reader: Reader, html: string, options: {
   port?: number; sessionId?: string; demo?: boolean;
 } = {}): Promise<{ server: Server; url: string }> {
+  // URL 片段令牌由页面读出并放入请求头；仅获取 HTML 不会获得日志读取权。
   const token = randomBytes(24).toString("hex");
   const page = html.replace("<head>", "<head><script>window.__AGENTUS_PREVIEW__=true;</script>");
   const server = createServer(async (request, response) => {
@@ -27,6 +29,7 @@ export async function startPreviewServer(reader: Reader, html: string, options: 
     if (url.pathname === "/") {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); response.end(page); return;
     }
+    // API 同时检查令牌和来源；回环监听、Host 与 Origin 校验限制其他站点读取本地内容。
     const supplied = request.headers["x-agentus-token"];
     const origin = request.headers.origin;
     if (origin && origin !== "http://" + expectedHost) return json(403, { error: "不允许跨站读取。" });

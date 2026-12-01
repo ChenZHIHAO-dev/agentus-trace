@@ -44,6 +44,7 @@ export function mergeEventWindow(current: TraceEventDTO[], incoming: TraceEventD
   return edge === "older" ? events.slice(0, MAX_VISIBLE_EVENTS) : events.slice(-MAX_VISIBLE_EVENTS);
 }
 
+/** 按已有 actor 分泳道，为重叠区间分配子轨；不据此推断父子关系或补造时长。 */
 export function actorLanes(events: TraceEventDTO[]): ActorLane[] {
   const lanes = new Map<string, ActorLane>();
   const ends = new Map<string, number[]>();
@@ -70,7 +71,7 @@ export function formatDuration(value: number | undefined): string {
   return seconds === 60 ? `${minutes + 1} min` : `${minutes} min ${seconds} s`;
 }
 
-/** 文件替换与普通追加分开处理：旧游标页不能并入一个新来源。 */
+/** 换源时丢弃旧页和旧详情；同源 revision 更新只需让可能变化的详情重新读取。 */
 export function reconcileTimelineWindow(
   current: { generation?: number; revision: number; events: TraceEventDTO[] },
   incoming: { generation: number; revision: number; events: TraceEventDTO[] },
@@ -100,6 +101,7 @@ export function groupTurns(events: TraceEventDTO[]): TurnGroup[] {
   return [...groups.values()];
 }
 
+/** 三轨是输入/模型/工具的阅读分类；不同位置投影始终引用同一事件身份。 */
 export interface OverviewItem {
   event: TraceEventDTO; lane: "input" | "model" | "tool";
   left: number; width: number; point: boolean;

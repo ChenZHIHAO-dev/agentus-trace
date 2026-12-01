@@ -21,6 +21,7 @@ export class TraceService {
   private active(): void {
     if (this.disposed) throw new Error("Trace service has been disposed");
   }
+  // 每会话独立保存游标和 normalizer，LRU 限制总量；没有全局“当前聊天”缓存。
   private entry(id: string): CachedSession {
     this.active();
     let value = this.sessions.get(id);
@@ -44,6 +45,7 @@ export class TraceService {
 
   private async refresh(id: string): Promise<CachedSession> {
     const value = this.entry(id);
+    // 同会话请求排队使用一个游标，防止重复消费追加字节；单次错误不堵塞后续重试。
     const operation = value.queue.catch(() => {}).then(async () => {
       this.active();
       const result = await this.repository.readIncremental(id, value.cursor,
@@ -69,6 +71,7 @@ export class TraceService {
     return this.repository.listSessions();
   }
 
+  // 分页面向有限的归一化窗口，不承诺回读全部旧历史；列表不携带详情正文。
   async readTimeline(id: string, before?: number, limit = 100): Promise<TimelineDTO> {
     const value = await this.refresh(id);
     const all = value.normalizer.snapshot().slice(-MAX_EVENTS);
@@ -84,6 +87,7 @@ export class TraceService {
     };
   }
 
+  // 查找限定在请求会话内，复制 DTO 后返回，避免界面改动服务端缓存。
   async readDetail(id: string, eventId: string): Promise<TraceDetailDTO> {
     const value = await this.refresh(id);
     const detail = value.normalizer.snapshot().find(item => item.event.id === eventId);
@@ -97,6 +101,7 @@ export class TraceService {
     if (rootId === candidateId) return true;
     let current = candidateId;
     const seen = new Set<string>();
+    // 每跳重新读取明确父身份；链断开、循环或读取失败都不能扩大面板的可读范围。
     for (let depth = 0; depth < 16 && !seen.has(current); depth++) {
       seen.add(current);
       try {

@@ -16,6 +16,8 @@ interface Source { path: string; size: number; modified: number; identity: strin
 export interface RepositoryStats {
   scans: number; payloadBytesRead: number; verificationBytesRead: number; decompressedBytesRead: number;
 }
+/** 明文 offset 按字节计；pending 保存未换行的原始字节，避免拆断 UTF-8 后提前解析。
+ * generation 是来源代次；截断/替换时重置半行、行号和上层归一化状态。 */
 export interface SessionCursor {
   path: string; identity: string; offset: number; line: number; pending: Buffer;
   prefix: Buffer; tail: Buffer; discarding: boolean; modified: number; changedAt: number;
@@ -65,6 +67,7 @@ export class CodexSessionRepository {
   getStats(): RepositoryStats { return { ...this.counters }; }
   createCursor(): SessionCursor { return freshCursor(); }
 
+  // 这里只扫描路径和文件元信息；文件名用于定位候选，绑定前仍需验证完整首条 metadata。
   private async buildIndex(force = false): Promise<void> {
     if (!force && this.indexed && Date.now() - this.indexedAt < INDEX_TTL_MS) return;
     if (this.scan) return this.scan;
@@ -99,6 +102,7 @@ export class CodexSessionRepository {
     try { await this.scan; } finally { this.scan = undefined; }
   }
 
+  // 解析实际路径后检查允许的历史根目录，不能通过会话 ID 指定任意文件。
   private async checkedPath(path: string): Promise<string> {
     const actual = await realpath(path);
     let allowed = false;
@@ -188,6 +192,7 @@ export class CodexSessionRepository {
     try { record = object(JSON.parse(header.toString("utf8"))); }
     catch { throw new Error("Session metadata header is malformed"); }
     if (record.type !== "session_meta") throw new Error("Session metadata header is missing");
+    // 头中的 ID 必须和请求 ID 相符；标题索引、目录与修改时间都不能代替身份验证。
     const metadata = object(record.payload);
     if (!text(metadata.id)) throw new Error("Session metadata header has no session identity");
     if (metadata.id !== id) {
@@ -255,6 +260,7 @@ export class CodexSessionRepository {
     try {
       const info = await handle.stat();
       const compressed = !safe.endsWith(".jsonl");
+      // 无变化复用游标；增长前用短首尾锚点检查明显覆写，避免把重建文件当普通追加。
       const same = cursor.initialized && cursor.path === located.path && cursor.identity === identity(info);
       let reset = !same || info.size < cursor.offset ||
         (info.size === cursor.offset && (info.mtimeMs !== cursor.modified || info.ctimeMs !== cursor.changedAt));
@@ -281,9 +287,11 @@ export class CodexSessionRepository {
         }
         const generation = cursor.generation + 1;
         Object.assign(cursor, freshCursor(), { path: located.path, identity: identity(info), generation, initialized: true });
+        // 通知 Service 重建 normalizer，旧调用配对和旧行引用不会延续到新 generation。
         onReset();
       }
       const initialOffset = cursor.offset;
+      // 完整换行记录才交给 normalizer；坏行也推进源行号，保证 RawRef 可与源文件核对。
       const consume = (chunk: Buffer): void => {
         signal?.throwIfAborted();
         if (!compressed) {
@@ -311,6 +319,7 @@ export class CodexSessionRepository {
           cursor.pending = Buffer.alloc(0); cursor.discarding = false; start = end + 1;
         }
       };
+      // 压缩 offset 不是解压后的行位置；变化后从头回放，不使用明文的字节续读逻辑。
       if (compressed) {
         note(cursor, "压缩历史按需流式解压；文件变化后重新读取，不支持压缩流字节游标续读。");
         const source = createReadStream(safe, { start: 0, end: Math.max(0, info.size - 1), signal });

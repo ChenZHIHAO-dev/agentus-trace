@@ -8,7 +8,7 @@ Agentus Trace is independently written. It studies event organization and readin
 - DeepSeek Harness (MIT): https://github.com/deepseek-ai/deepseek-harness
 - CC Switch: https://github.com/farion1231/cc-switch
 
-No implementation code, screenshots, or real transcripts from these reference projects have been copied. Demo data and media are synthetic.
+No implementation code, screenshots, or real transcripts from these reference projects have been copied. Demo trace data and media are synthetic. Native launcher screenshots show generic desktop controls only, without conversation content or personal data.
 
 The build bundles the MCP TypeScript SDK, MCP Apps SDK, Zod and used transitive dependencies. They retain their original licenses and copyrights. **dist/THIRD_PARTY_LICENSES.txt** is generated from the actual build graph with complete license and available notice texts, and is included in every generated plugin package. Do not distribute bundled artifacts without it.
 

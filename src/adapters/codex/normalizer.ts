@@ -34,7 +34,7 @@ function textContent(value: unknown): string {
     return ["text", "input_text", "output_text", "summary_text", "reasoning_text"].includes(kind) ? str(item.text) : "";
   }).filter(Boolean).join("\n");
 }
-/** raw 是脱敏且有界的可读投影；原始记录由 RawRef 定位，不回传加密/二进制负载。 */
+/** raw 是去除不透明负载的有界可读投影；RawRef 保留源位置，加密/二进制内容不回传。 */
 function project(value: unknown): { value: unknown; truncated: boolean; omitted: boolean } {
   let budget = TEXT_BYTES; let truncated = false; let omitted = false; let nodes = 0;
   function visit(current: unknown, depth: number): unknown {
@@ -103,6 +103,8 @@ function explicitChildIds(value: unknown): string[] {
   return child ? [child] : [];
 }
 
+/** 一个实例只处理一个会话的一代来源：原始事件 -> 配对/镜像归并 -> 有界 DTO。
+ * 换源由 Service 换实例；本模块不读文件，也不执行 exec 中的代码。 */
 export class CodexNormalizer {
   private readonly entries: Entry[] = [];
   private readonly seenLines = new Set<number>();
@@ -188,6 +190,7 @@ export class CodexNormalizer {
     if (this.notes.size < 64) this.notes.add(message);
     else this.notes.add("Additional diagnostics omitted by the bounded retention limit");
   }
+  // 普通完成镜像不能抹掉明确失败/取消，也不能把已结束调用降回运行中。
   private mergeStatus(entry: Entry, incoming: TraceStatus): void {
     const current = entry.detail.event.status;
     if ((current === "failed" || current === "cancelled") && !["failed", "cancelled"].includes(incoming)) return;
@@ -237,6 +240,8 @@ export class CodexNormalizer {
     while (this.seenLines.size > Math.max(128, this.maxEvents * 4)) this.seenLines.delete(this.seenLines.values().next().value!);
     while (this.turns.size > this.maxEvents) this.turns.delete(this.turns.keys().next().value!);
   }
+  // 工具键包含回合 scope，避免不同回合复用 callId 时串结果。
+  // 迟到且带 turnId 的记录可回到旧 scope；补齐回合 ID 时不重建已有事件 ID。
   private scope(payload: Row, line: number, start: boolean, user: boolean): Scope {
     const id = first(payload.turn_id, payload.turnId);
     if (id && this.turns.has(id)) { const known = this.turns.get(id)!; if (start) this.current = known; return known; }
@@ -261,6 +266,7 @@ export class CodexNormalizer {
     this.entries.push(entry); this.active.add(entry); this.dirty.add(entry); this.attach(entry, record, line, recordType);
     return entry;
   }
+  // 多条协议镜像可归并成一条展示事件，但仍逐条保留来源引用供核对。
   private attach(entry: Entry, record: unknown, line: number, recordType: string): void {
     const projected = project(record);
     if (!entry.detail.event.rawRefs.some(ref => ref.line === line)) {
@@ -315,6 +321,7 @@ export class CodexNormalizer {
     const phase = str(payload.phase); const itemId = first(payload.id, payload.item_id);
     const itemKey = scope.index + ":" + role + ":" + itemId;
     const representation = form + ":" + kind;
+    // 先用明确 item ID 找镜像，再做下方的保守文本匹配；不按相似内容合并不同消息。
     let existing = itemId ? this.itemIds.get(itemKey) : undefined;
     // 无显式 item ID 时，只合并临近、文本完全相同且来源互补的镜像；同源重复消息不折叠。
     existing ??= [...this.entries].reverse().find(e => e.scope === scope && e.detail.event.kind === role && e.text === fingerprint && (!itemId || !e.itemId || itemId === e.itemId) && (!e.phase || !phase || e.phase === phase) && !e.forms.has(representation) && Math.abs(line - e.lastLine) <= 4 && (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000));
@@ -337,6 +344,8 @@ export class CodexNormalizer {
     if (name) { entry.detail.event.toolName = name; entry.detail.event.title = name; }
     return entry;
   }
+  // call/output 在同一回合键下配对，支持结果先到；exec/wait 保持实际记录，
+  // 脚本文本中的 tools.xxx 不会被解析成已执行的子调用。
   private toolResponse(scope: Scope, payload: Row, source: unknown, line: number, recordType: string, timestamp: string): boolean {
     const kind = typeName(payload.type);
     if (!["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"].includes(kind)) return false;
@@ -362,6 +371,7 @@ export class CodexNormalizer {
     if (call && entry.detail.output !== undefined && entry.detail.event.toolName === "spawn_agent") this.mergeChildren(entry, entry.detail.output);
     return true;
   }
+  // 明确的 begin/end 与 call/output 归到同一工具记录，补上退出码、时长和子会话 ID。
   private toolLifecycle(scope: Scope, payload: Row, source: unknown, line: number, recordType: string, timestamp: string): boolean {
     const kind = typeName(payload.type);
     const families: Record<string, string> = { exec_command: "exec_command", mcp_tool_call: "mcp_tool", patch_apply: "apply_patch", collab_agent_spawn: "spawn_agent", collab_waiting: "wait_agent", collab_close: "interrupt_agent" };

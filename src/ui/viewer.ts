@@ -18,6 +18,7 @@ interface ReadingState {
   query: string;
   filter: KindFilter;
   view: "ledger" | "parallel";
+  // follow 控制是否自动滚到末尾；paused 控制是否继续读数，二者独立。
   follow: boolean;
   paused: boolean;
   scrollTop: number;
@@ -81,6 +82,7 @@ function message(error: unknown): string { return error instanceof Error ? error
 export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => void {
   let bootstrap: BootstrapDTO | undefined;
   let disposed = false;
+  // epoch 隔离聊天切换，generation 隔离换源，detailVersion 隔离同源更新后的旧详情。
   let epoch = 0;
   let activeId = "";
   let rootId = "";
@@ -177,7 +179,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const belongsToSession = (cacheKey: string): boolean => (JSON.parse(cacheKey) as [string, string])[0] === id;
     for (const cacheKey of details.keys()) if (belongsToSession(cacheKey)) details.delete(cacheKey);
     for (const cacheKey of detailErrors.keys()) if (belongsToSession(cacheKey)) detailErrors.delete(cacheKey);
-    // TraceClient 没有取消单个请求的接口；撤销身份令牌，使在途旧结果无法写回。
+    // 移除旧请求登记；调用方递增 epoch/detailVersion 撤销写回资格，并非注销 MCP 令牌。
     for (const cacheKey of detailPending.keys()) if (belongsToSession(cacheKey)) detailPending.delete(cacheKey);
   }
 
@@ -241,6 +243,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     void loadTimeline("latest", true);
   }
 
+  // 这里只控制导航与每聊天阅读状态；明确子会话仍须由服务端验证祖先链。
   function activate(id: string): void {
     if (!bootstrap || (!bootstrap.canSelectSession && id !== rootId && !explicitChildren.has(id))) return;
     if (queryTimer) clearTimeout(queryTimer);
@@ -270,6 +273,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   async function loadTimeline(edge: "latest" | "older", explicit = false): Promise<void> {
     const state = current();
     if (disposed || !state || document.hidden || (!explicit && state.paused) || timelinePending.has(epoch)) return;
+    // 捕获发起请求时的聊天版本；切换后的迟到响应不能写入另一聊天。
     const token = epoch, id = activeId;
     timelinePending.add(token);
     updateChrome();
@@ -299,6 +303,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         return;
       }
       const changed = edge === "older" || explicit || !state.loaded || data.revision !== state.revision;
+      // 追加可能补齐已选工具的结果；失效详情缓存，但保留选中项和阅读位置。
       if (transition.detailsChanged) {
         state.detailVersion++;
         invalidateSessionDetails(id);
@@ -420,6 +425,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const state = current(); if (!state) return; state.selectedId = undefined; renderContent();
   }
 
+  // 检查器只读选中事件的 DTO；原始页是有界投影，缺结果/Schema 时不以摘要冒充。
   function renderInspector(): void {
     const state = current(); const event = state?.events.find(item => item.id === state.selectedId);
     inspector.hidden = !event; workspace.classList.toggle("has-inspector", Boolean(event));
@@ -531,6 +537,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!state || !eventId || disposed || document.hidden) return;
     const cacheKey = key(activeId, eventId);
     if (details.has(cacheKey) || detailPending.has(cacheKey) || detailErrors.has(cacheKey) || detailPending.size >= DETAIL_LIMIT) return;
+    // 聊天、详情版本与选中 ID 都匹配才写回，旧结果不能盖回另一聊天或新版本的详情。
     const id = activeId, token = epoch, version = state.detailVersion, requestId = ++detailSerial;
     detailPending.set(cacheKey, requestId);
     void client.readDetail(id, eventId).then(detail => {
@@ -608,6 +615,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
   }
   document.addEventListener("visibilitychange", onVisibility);
+  // 向上阅读只停自动滚动，仍可原位更新；显式暂停或隐藏页面才停止周期读数。
   const timer = setInterval(() => { if (!disposed && !document.hidden && current() && !current()!.paused) void loadTimeline("latest"); }, 1000);
 
   void (async () => {

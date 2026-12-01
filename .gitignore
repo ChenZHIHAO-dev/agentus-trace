@@ -61,6 +61,6 @@ Thumbs.db
 *.rej
 *~
 
-# Disposable browser QA output; curated synthetic media goes to docs/media.
+# Disposable browser QA output; reviewed public media goes to docs/media.
 .playwright-cli/
 /output/
