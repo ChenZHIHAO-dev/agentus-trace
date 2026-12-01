@@ -1,7 +1,7 @@
 import { VERSION } from "../core/version.js";
 import { App, PostMessageTransport, applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from "@modelcontextprotocol/ext-apps";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO } from "../core/contracts.js";
+import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO, UpdateInfoDTO } from "../core/contracts.js";
 
 function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredContent?: unknown }): T {
   if (result.isError) {
@@ -103,6 +103,7 @@ export class NativeTraceClient implements TraceClient {
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO> {
     return this.call("trace_detail", { sessionId, eventId });
   }
+  checkUpdate(): Promise<UpdateInfoDTO> { return this.call("trace_check_update", {}); }
   dispose(): void {
     if (!this.disposed) {
       this.disposed = true;
@@ -133,6 +134,7 @@ export class PreviewTraceClient implements TraceClient {
       return data as T;
     } finally { this.requests.delete(controller); }
   }
+  checkUpdate(): Promise<UpdateInfoDTO> { return this.get("/api/update"); }
   bootstrap(): Promise<BootstrapDTO> { return this.get("/api/bootstrap"); }
   listSessions(): Promise<SessionSummary[]> { return this.get("/api/sessions"); }
   readTimeline(sessionId: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO> {

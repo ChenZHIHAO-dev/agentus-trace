@@ -160,3 +160,6 @@ html,body,#app{height:100%;min-height:0;margin:0}
 .at-bottom{display:flex;align-items:center;flex:none;min-width:0;border-top:1px solid var(--l)}.at-bottom .at-stats-bar{flex:1;min-width:0;border-top:0;justify-content:flex-start;padding:3px 8px}.at-bottom .at-footer>span:last-child{display:none}
 @media(max-width:1000px){.at-current-age{display:none}.at-current{gap:8px}.at-tools .at-toolbar{min-width:300px;flex-basis:320px}.at-view-nav{flex-wrap:nowrap}}
 @media(max-width:600px){.at-controls{gap:2px}.at-controls>.at-follow,.at-controls>.at-latest{font-size:0!important;padding:5px 7px}.at-session-select{min-width:65px;max-width:90px}.at-title{font-size:13px}.at-identity{gap:6px}.at-current{gap:6px}.at-current-heading{font-size:11px;gap:4px}.at-current-turn{font-size:10px}.at-current-action .at-evidence-link{font-size:11px}.at-tools .at-toolbar{min-width:0;flex-basis:100%;flex-wrap:wrap}.at-bottom .at-footer{display:none}}
+
+/* 更新控件放在已有来源弹层中，不增加常驻页头高度。 */
+.at-update-version{font-size:11px;color:var(--m);margin:8px 0}.at-update-result{font-size:11px;line-height:1.5;white-space:normal}.at-update-command{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0;user-select:text}.at-update-command[hidden]{display:none}

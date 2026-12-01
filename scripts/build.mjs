@@ -26,9 +26,10 @@ const server = await build({
 // 安装验证同样打包依赖，下载发行包后无需npm安装依赖。
 const verifier = await build({ absWorkingDir: root, entryPoints: ["scripts/verify-plugin.mjs"], outfile: "dist/verify-plugin.mjs", bundle: true, platform: "node", target: "node24", format: "esm", metafile: true,
   banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' } });
+const updater = await build({ absWorkingDir: root, entryPoints: ["src/updates/cli.ts"], outfile: "dist/update.mjs", bundle: true, platform: "node", target: "node24", format: "esm", metafile: true });
 // 分发的单文件服务包含依赖实现，随产物保留实际打包依赖的完整许可。
 const packages = new Map();
-for (const input of [...Object.keys(ui.metafile.inputs), ...Object.keys(server.metafile.inputs), ...Object.keys(verifier.metafile.inputs)]) {
+for (const input of [...Object.keys(ui.metafile.inputs), ...Object.keys(server.metafile.inputs), ...Object.keys(verifier.metafile.inputs), ...Object.keys(updater.metafile.inputs)]) {
   if (!input.includes("node_modules/")) continue;
   let directory = path.dirname(path.resolve(root, input));
   while (directory.startsWith(root) && directory !== root) {
@@ -49,4 +50,4 @@ for (const [name, { directory, meta }] of [...packages].sort(([a], [b]) => a.loc
   if (!found) throw new Error("找不到已打包依赖的许可文本：" + name);
 }
 await writeFile(path.join(root, "dist/THIRD_PARTY_LICENSES.txt"), notices);
-console.log("构建完成：dist/server.mjs + dist/viewer.html + dist/verify-plugin.mjs（含第三方许可）");
+console.log("构建完成：dist/server.mjs + dist/viewer.html + dist/verify-plugin.mjs + dist/update.mjs（含第三方许可）");

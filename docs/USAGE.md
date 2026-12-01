@@ -129,7 +129,7 @@
 
 | 下载内容 | 操作 |
 | --- | --- |
-| Release附件 `agentus-trace-<版本>.zip` | 解压后在含scripts/dist的目录运行node scripts/install.mjs |
+| Release附件 `agentus-trace-<版本>.zip` | 解压 → `cd "实际解压目录"` → `node scripts/install.mjs`；[逐步示例](../README.md#方法二下载-release-插件包安装) |
 | 克隆源码 | git clone后运行node ./agentus-trace/scripts/install.mjs，不必先cd |
 | 已下载源码ZIP | 在含package.json/src/scripts的目录运行node scripts/install.mjs |
 
@@ -207,6 +207,10 @@ OpenAI仓库已有[快速重开的同签名报告](https://github.com/openai/cod
 2. 窗口消失后，等待任务管理器中的**ChatGPT桌面主进程**结束，再打开应用。等待时长取决于退出工作，不以固定几秒作为保证；无需停止独立Codex CLI任务或沙箱服务。
 3. 若刚出现弹窗，关闭弹窗后同样等旧进程退出，再启动一次。已经能进入聊天并显示真实轨迹时，可直接继续使用。
 
+两台Windows复测显示：立即/几秒内重开会弹窗，等旧实例退出后重开正常。这支持退出期间再次启动的时序判断，但没有禁用插件的受控对照，不能认定插件与触发无关。只读核对目标宿主包发现，主进程在创建AppView页面服务时同步查找local连接；缺失则抛异常。插件页面代码执行晚于这一步，无法捕获主进程异常。宿主异常需宿主修复；等待退出是已观察有效的绕行办法。
+
+0.1.6进一步让服务退出取消共享目录扫描和首条元数据流，避免退出期间继续扫描历史；新增扫描、明文和压缩读取取消回归。这项改动释放插件自身资源，不宣称宿主弹窗已消失。
+
 0.1.5补齐了插件自身的关闭路径：关闭时阻止延迟初始化/新读取，取消在途请求，按宿主协议回送关闭确认；MCP输入结束和响应管道断开时清理退出。独立测试已覆盖这些路径，但尚未把主进程弹窗确认为由插件导致或已由此修复。
 
 关闭轨迹页会停止它的轮询；MCP后端可能由宿主共享给其他面板，因此插件不在关页时强杀服务。宿主结束连接后才关闭后端，不修改宿主连接注册表，也不通过后台重启应用处理错误。
@@ -236,7 +240,19 @@ npm run preview -- --home "/path/to/.codex" --session <聊天ID> --port 0
 
 ## 更新与读取范围
 
-预构建包：下载新插件ZIP、解压、运行node scripts/install.mjs。源码：在Git仓库git pull --ff-only后运行node scripts/install.mjs，自动更新依赖/构建/安装/验证。更新后的安装源仍在同一个固定用户目录，不另外生成备份版本；Codex自己的版本缓存由宿主管理。
+0.1.6+已安装用户在任何目录运行：
+
+~~~powershell
+node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"
+~~~
+
+macOS：`node "$HOME/.codex/agentus-trace/update.mjs"`。`--check`只检查；`--codex "实际CLI路径"`指定自定义CLI。自定义CODEX_HOME使用安装器打印的命令。固定入口根据自身位置使用原安装数据根，不依赖下载目录。它查询最新已发布版本（含预发布），只升级不降级。网络/限流/校验失败明确报告，不执行下载来的安装代码。
+
+面板点“已绑定”展开可看到面板版本；点击“检查更新”后显示服务版本、最新版本及更新命令。只检查和复制，实际安装由用户运行命令完成。没有额外模型调用或后台自动检查。旧服务仍显示旧版本，需要后续重载。
+
+旧版没有固定更新器：下载新版插件ZIP，先解压，再 `cd "实际解压目录"`，然后 `node scripts/install.mjs`。源码开发者在原Git仓库 `git pull --ff-only` 后运行 `node scripts/install.mjs`；只更新源码不等于更新已安装副本。
+
+安装源仍在同一个固定用户目录；临时下载/解压自动清理，不生成备份。Codex版本缓存由宿主管理。
 
 安装后关闭并重新打开“执行轨迹”。若桌面仍缓存旧界面/服务，待任务结束后再完整重启桌面。仅说明更新无需重启。卸载在Codex Plugins中进行；需要移除市场时使用Codex CLI的marketplace remove，不自行删除其他插件目录。
 

@@ -2,6 +2,17 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 0.1.6
+
+- 新增固定更新指令：安装验证后保留CODEX_HOME/agentus-trace/update.mjs，删除源码/下载目录仍能更新。选择最新已发布版本（含预发布），只升级不降级，--check只检查。
+- 更新器下载预构建ZIP与SHA256，校验后限定路径解压，再复用安装器；失败明确报告，临时目录自动清理，无常驻服务或版本备份。fflate仅打包进更新器。
+- 来源弹层新增面板/服务版本、手动检查更新与复制命令。只在点击后访问GitHub，不发送聊天，不在MCP中安装或自动重启桌面。
+- 修复服务退出仍可能继续共享目录索引/首条元数据读取的问题，统一取消共享扫描和正文，增加扫描/明文/压缩中止回归。
+- README中英文分开“解压、cd进入实际目录、运行安装、确认成功”，区分旧版首次迁移与以后单命令更新。
+- 两台Windows复测支持快速重开与退出时序相关，等待旧实例退出可规避。目标宿主同步createAppHost异常发生在插件页面执行之前；仍无禁用插件A/B，不把资源释放测试当作宿主弹窗已解决。
+
+English: persistent one-command updater, SHA256-verified prebuilt installation, manual in-panel version checks, explicit extraction/cd/install steps, and cancellation of scans/metadata reads during shutdown. The upstream desktop quick-relaunch exception remains unverified as fixed.
+
 ## 0.1.5
 
 - 补齐生命周期：面板关闭取消600ms初始等待、阻止迟到握手继续绑定、取消在途读取；宿主teardown确认返回前保留消息桥，pagehide再关闭传输。后端在EOF/关闭/信号时清理读取，响应管道断开EPIPE不再产生未处理异常。

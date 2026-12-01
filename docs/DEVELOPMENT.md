@@ -115,6 +115,14 @@ Windows真实读取烟测只报告数量、类别、耗时、增量字节和内�
 
 Windows Desktop 26.1120.6357.0（runtime 0.171.0-alpha.13.2）中，“新建标签页→打开旁⋯→执行轨迹”已实际打开并显示当前真实记录，宿主日志亦有ready/trace_open/后续读取证据。跨聊天切换、隐藏恢复、多窗口及macOS桌面需单独验收；CI只检查Node层，合成宿主不能代替这些验收。
 
+## 更新器与版本检查
+
+`src/updates/releases.ts` 读取固定仓库的发布元数据；`install-update.ts` 负责有限下载、SHA256、受限路径解压及复用安装器；`cli.ts` 是命令入口。前端通过只读 `trace_check_update` 查询，不在MCP中安装或执行shell。普通轨迹刷新不检查版本。
+
+构建生成独立 `dist/update.mjs`，fflate解压实现只打包进更新器。安装验证通过后将它复制到 `CODEX_HOME/agentus-trace/update.mjs`。以后即使删除下载目录也能更新。更新器临时解压发行包，调用包内 `scripts/install.mjs`，成功或失败均清理自有临时目录，不生成备份、常驻服务，不停止桌面或Agent。
+
+`git pull` 只改变源码；构建/安装后才改变固定安装源与缓存。磁盘文件更新不会替换运行中的代码，因此面板/服务版本分别显示，待任务完成再重载核对。服务退出通过Repository级AbortController停止共享索引和元数据流，而非只取消正文。
+
 ## 分发和贡献
 
 npm run build生成dist/server.mjs、dist/viewer.html和打包依赖的完整许可。安装副本不需要node_modules，仍需Node24。

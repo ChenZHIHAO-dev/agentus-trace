@@ -10,7 +10,7 @@ Agentus Trace is independently written. It studies event organization and readin
 
 No implementation code, screenshots, or real transcripts from these reference projects have been copied. Demo trace data and media are synthetic. Native launcher screenshots show generic desktop controls only, without conversation content or personal data.
 
-The build bundles the MCP TypeScript SDK, MCP Apps SDK, Zod and used transitive dependencies. They retain their original licenses and copyrights. **dist/THIRD_PARTY_LICENSES.txt** is generated from the actual build graph with complete license and available notice texts, and is included in every generated plugin package. Do not distribute bundled artifacts without it.
+The build bundles the MCP TypeScript SDK, MCP Apps SDK, Zod and used transitive dependencies. The standalone updater additionally bundles fflate (MIT, https://github.com/101arrowz/fflate) for ZIP extraction. They retain their original licenses and copyrights. **dist/THIRD_PARTY_LICENSES.txt** is generated from the actual build graph with complete license and available notice texts, and is included in every generated plugin package. Do not distribute bundled artifacts without it.
 
 The root PolyForm noncommercial license applies to original Agentus Trace material, not to permissions already granted by dependency licenses.
 

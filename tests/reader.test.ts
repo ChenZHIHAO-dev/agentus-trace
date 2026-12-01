@@ -292,3 +292,22 @@ test("过程摘要按版本缓存，无变化不重复传输，追加后包含�
   const added = await f.service.readTimeline(A, undefined, 1, first.revision);
   assert.equal(added.execution?.segments.filter(s => s.inputId).length, 2);
 });
+
+
+test("服务退出中断已启动的共享目录扫描，关闭后不再开启新的扫描", async t => {
+  const f = await fixture(t);
+  await Promise.all(Array.from({ length: 64 }, (_, i) => writeFile(join(f.sessions, `synthetic-${i}.jsonl`), header(A))));
+  const pending = assert.rejects(f.repository.listSessions(), /abort/i);
+  assert.equal(f.repository.getStats().scans, 1);
+  f.service.dispose(); await pending;
+  await assert.rejects(f.repository.listSessions(), /abort/i);
+  assert.equal(f.repository.getStats().scans, 1);
+});
+for (const compressed of [false, true]) test(`退出取消正在进行的${compressed ? "压缩" : "明文"}读取，不继续消费整个来源`, async t => {
+  const f = await fixture(t), text = header(A) + message("synthetic ".repeat(1000)).repeat(256);
+  const file = f.path(A) + (compressed ? ".zst" : "");
+  await writeFile(file, compressed ? zstdCompressSync(Buffer.from(text)) : text);
+  let consumed = 0;
+  await assert.rejects(f.repository.readIncremental(A, f.repository.createCursor(), () => { if (++consumed === 1) f.service.dispose(); }, () => {}), /abort/i);
+  assert.ok(consumed < 257); assert.equal(f.service.getStats().cachedSessions, 0);
+});

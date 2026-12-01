@@ -1,3 +1,4 @@
+import { checkRelease } from "../../updates/releases.js";
 import { VERSION } from "../../core/version.js";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -69,7 +70,7 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
       // 入口先打开UI；文件不存在/身份不匹配等读取错误由面板呈现，不阻塞入口。
       const session: SessionSummary = { id: scope.threadId, title: "当前 Codex 聊天", cwd: "", startedAt: "", updatedAt: "" };
       return { content: [], structuredContent: {
-        session, mode: "native", canSelectSession: false,
+        version: VERSION, session, mode: "native", canSelectSession: false,
       }, _meta: { binding: scope } };
     } catch (error) { return errorResult(error); }
   });
@@ -94,6 +95,17 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
     try {
       const scope = bindings.require(args.token, extra._meta);
       const dto = await reader.readDetail(await select(scope, args.sessionId), args.eventId);
+      return { content: [], structuredContent: { ...dto } };
+    } catch (error) { return errorResult(error); }
+  });
+  server.registerTool("trace_check_update", {
+    title: "检查插件更新", description: "用户点击后查询本插件的GitHub发行版本，仅返回版本和更新命令。",
+    inputSchema: { token: z.string().min(1) }, annotations: { ...annotations, openWorldHint: true },
+    _meta: { ui: { visibility: ["app"] } },
+  }, async (args, extra) => {
+    try {
+      bindings.require(args.token, extra._meta);
+      const dto = await checkRelease(undefined, fetch, extra.signal);
       return { content: [], structuredContent: { ...dto } };
     } catch (error) { return errorResult(error); }
   });

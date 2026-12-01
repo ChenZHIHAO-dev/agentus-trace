@@ -1,3 +1,4 @@
+import { VERSION } from "../core/version.js";
 import logoSvg from "../../assets/logo.svg";
 import { renderCurrent, renderTasks, renderFiles, renderIssues } from "./execution-view.js";
 import { element, action, icon, clock } from "./dom.js";
@@ -95,9 +96,26 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const sourceId = action("", () => { if (activeId) void copy(activeId, sourceId); }, "at-source-id");
   sourceId.title = "复制所查看聊天的完整 ID";
   source.append(sourceLabel, sourceId);
+  const versionLabel = element("div", "at-update-version", "面板 v" + VERSION);
+  const updateResult = element("p", "at-update-result", "按需连接GitHub检查版本；不发送聊天记录。"); updateResult.setAttribute("role", "status");
+  const updateCommand = element("code", "at-update-command"); updateCommand.hidden = true;
+  const copyUpdate = action("复制更新命令", () => { void copy(updateCommand.textContent ?? "", copyUpdate); }, "at-button"); copyUpdate.hidden = true;
+  const checkUpdate = action("检查更新", () => { void checkUpdates(); }, "at-button");
+  source.append(versionLabel, checkUpdate, updateResult, updateCommand, copyUpdate);
+  async function checkUpdates(): Promise<void> {
+    if (!client.checkUpdate) { updateResult.textContent = "请在原生插件面板中检查更新，或在终端运行固定更新器。"; return; }
+    checkUpdate.disabled = true; updateResult.textContent = "正在检查发布版本…";
+    try {
+      const info = await client.checkUpdate(); if (disposed) return;
+      versionLabel.textContent = `面板 v${VERSION} · 服务 v${info.runningVersion}`;
+      updateResult.textContent = info.available ? `发现 v${info.latestVersion}${info.prerelease ? "（预发布）" : ""}。复制命令到终端运行；不会自动安装或重启。` : `没有更高的已发布版本（最新 v${info.latestVersion}）。`;
+      updateCommand.textContent = info.command; updateCommand.hidden = copyUpdate.hidden = false;
+    } catch (error) { if (!disposed) updateResult.textContent = message(error); }
+    finally { if (!disposed) checkUpdate.disabled = false; }
+  }
   // 聊天来源移入页头按需展开，保留身份说明和完整ID复制能力。
   const binding = element("details", "at-binding");
-  const bindingSummary = element("summary", "at-binding-summary"); bindingSummary.title = "聊天来源与完整ID";
+  const bindingSummary = element("summary", "at-binding-summary"); bindingSummary.title = "聊天来源、版本与更新";
   const bindingBadge = element("span", "at-binding-label", "等待绑定");
   bindingSummary.append(bindingBadge, icon("chevron-down")); binding.append(bindingSummary, source); controls.prepend(binding);
   binding.addEventListener("keydown", event => { if (event.key === "Escape" && binding.open) { event.stopPropagation(); binding.open = false; bindingSummary.focus(); } });
@@ -824,6 +842,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       const initial = await client.bootstrap();
       if (disposed) return;
       bootstrap = initial;
+      versionLabel.textContent = `面板 v${VERSION} · 服务 ${initial.version ? "v" + initial.version : "未提供版本"}`;
       if (initial.canSelectSession) {
         sessions = await client.listSessions();
         if (disposed) return;

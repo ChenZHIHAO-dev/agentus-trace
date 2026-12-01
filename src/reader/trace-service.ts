@@ -119,6 +119,7 @@ export class TraceService {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.repository.dispose();
     for (const value of this.sessions.values()) value.abort.abort();
     this.sessions.clear();
   }

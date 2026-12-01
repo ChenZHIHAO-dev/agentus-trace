@@ -55,6 +55,9 @@ export class CodexSessionRepository {
   private indexedAt = 0;
   private indexed = false;
   private scan?: Promise<void>;
+  private readonly lifetime = new AbortController();
+  /** 整个服务退出时取消共享目录扫描/首条读取，不能仅取消正文流。 */
+  dispose(): void { this.lifetime.abort(); this.index.clear(); this.headers.clear(); this.titles.clear(); }
   private headers = new Map<string, SessionSummary>();
   private titles = new Map<string, string>();
   private titlesCheckedAt = 0;
@@ -69,6 +72,7 @@ export class CodexSessionRepository {
 
   // 这里只扫描路径和文件元信息；文件名用于定位候选，绑定前仍需验证完整首条 metadata。
   private async buildIndex(force = false): Promise<void> {
+    this.lifetime.signal.throwIfAborted();
     if (!force && this.indexed && Date.now() - this.indexedAt < INDEX_TTL_MS) return;
     if (this.scan) return this.scan;
     this.scan = (async () => {
@@ -79,6 +83,7 @@ export class CodexSessionRepository {
         try { entries = await readdir(directory, { withFileTypes: true }); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
         for (const entry of entries) {
+          this.lifetime.signal.throwIfAborted();
           const path = join(directory, entry.name);
           if (entry.isDirectory()) { await walk(path); continue; }
           // 不跟随符号链接；正文只在明确选择某聊天后读取。
@@ -95,6 +100,7 @@ export class CodexSessionRepository {
         }
       };
       for (const root of this.roots) await walk(root);
+      this.lifetime.signal.throwIfAborted();
       this.index = next;
       this.indexed = true;
       this.indexedAt = Date.now();
@@ -104,6 +110,7 @@ export class CodexSessionRepository {
 
   // 解析实际路径后检查允许的历史根目录，不能通过会话 ID 指定任意文件。
   private async checkedPath(path: string): Promise<string> {
+    this.lifetime.signal.throwIfAborted();
     const actual = await realpath(path);
     let allowed = false;
     for (const root of this.roots) {
@@ -121,7 +128,7 @@ export class CodexSessionRepository {
   /** 身份必须来自完整首条 session_meta；文件名仅用于定位，不能替代内容验证。 */
   private async readHeader(path: string): Promise<Buffer> {
     const compressed = !path.endsWith(".jsonl");
-    const input = createReadStream(path, { highWaterMark: CHUNK_BYTES });
+    const input = createReadStream(path, { highWaterMark: CHUNK_BYTES, signal: this.lifetime.signal });
     const decoder = compressed ? createZstdDecompress() : undefined;
     if (decoder) {
       input.on("error", error => decoder.destroy(error));
@@ -140,6 +147,7 @@ export class CodexSessionRepository {
         if (end >= 0) { complete = true; break; }
       }
     } catch (error) {
+      this.lifetime.signal.throwIfAborted();
       if (error instanceof Error && error.message.startsWith("Session metadata")) throw error;
       throw new Error("Session metadata header cannot be decoded");
     } finally { input.destroy(); decoder?.destroy(); }
@@ -219,6 +227,7 @@ export class CodexSessionRepository {
     const candidates = [...this.index.entries()].sort((a, b) => b[1].modified - a[1].modified).slice(0, count);
     const result: SessionSummary[] = [];
     for (const [id, source] of candidates) {
+      this.lifetime.signal.throwIfAborted();
       try { result.push(await this.summary(id, source)); } catch { /* 文件可在列表期间归档。 */ }
     }
     return result;
@@ -229,6 +238,7 @@ export class CodexSessionRepository {
   }
 
   async resolve(id: string, refreshHeader = false): Promise<{ path: string; summary: SessionSummary }> {
+    this.lifetime.signal.throwIfAborted();
     validId(id);
     if (!this.indexed) await this.buildIndex();
     let source = this.index.get(id);
@@ -253,7 +263,8 @@ export class CodexSessionRepository {
     id: string, cursor: SessionCursor, onRecord: (record: unknown, line: number) => void,
     onReset: () => void, signal?: AbortSignal,
   ): Promise<DeltaResult> {
-    signal?.throwIfAborted();
+    signal = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+    signal.throwIfAborted();
     const located = await this.resolve(id);
     const safe = await this.checkedPath(located.path);
     const handle = await open(safe, "r");

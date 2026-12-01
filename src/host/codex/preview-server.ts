@@ -1,3 +1,5 @@
+import { VERSION } from "../../core/version.js";
+import { checkRelease } from "../../updates/releases.js";
 import { createServer, type Server } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceDetailDTO } from "../../core/contracts.js";
@@ -39,8 +41,9 @@ export async function startPreviewServer(reader: Reader, html: string, options: 
       if (url.pathname === "/api/bootstrap") {
         let session: SessionSummary | undefined;
         if (options.sessionId) session = (await reader.readTimeline(options.sessionId, undefined, 1)).session;
-        return json(200, { session, mode: options.demo ? "demo" : "preview", canSelectSession: true } satisfies BootstrapDTO);
+        return json(200, { version: VERSION, session, mode: options.demo ? "demo" : "preview", canSelectSession: true } satisfies BootstrapDTO);
       }
+      if (url.pathname === "/api/update") return json(200, await checkRelease());
       if (url.pathname === "/api/sessions") return json(200, await reader.listSessions());
       const id = url.searchParams.get("sessionId");
       if (!id) return json(400, { error: "请选择会话。" });

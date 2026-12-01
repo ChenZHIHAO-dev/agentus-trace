@@ -26,6 +26,11 @@ test("MCP入口按宿主threadId绑定；共享连接不允许跨聊天读令牌
     assert.notEqual(opened.isError, true);
     const binding = opened._meta?.binding as { token: string; threadId: string };
     assert.equal(binding.threadId, "demo-main");
+    assert.equal(typeof (opened.structuredContent as { version?: string }).version, "string");
+    const updateTool = tools.tools.find(tool => tool.name === "trace_check_update");
+    assert.equal(updateTool?.annotations?.readOnlyHint, true); assert.deepEqual(updateTool?._meta?.ui, { visibility: ["app"] });
+    const unauthorizedUpdate = await client.callTool({ name: "trace_check_update", arguments: { token: "foreign-token" } });
+    assert.equal(unauthorizedUpdate.isError, true);
     const timeline = await client.callTool({ name: "trace_timeline", arguments: { token: binding.token, limit: 2 }, _meta: { threadId: "demo-main" } });
     assert.equal((timeline.structuredContent as unknown as { events: unknown[] }).events.length, 2);
     const foreignHost = await client.callTool({ name: "trace_timeline", arguments: { token: binding.token }, _meta: { threadId: "another-chat" } });

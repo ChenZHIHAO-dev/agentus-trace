@@ -86,13 +86,15 @@ export interface TimelineDTO {
   session: SessionSummary; events: TraceEventDTO[]; total: number;
   hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[]; metrics?: TraceMetricsDTO; execution?: ExecutionDTO;
 }
-export interface BootstrapDTO { session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
+export interface BootstrapDTO { version?: string; session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
+export interface UpdateInfoDTO { runningVersion: string; latestVersion: string; available: boolean; prerelease: boolean; url: string; command: string; }
 /** UI 只通过此接口读数；原生 MCP 和手动 HTTP 预览各自实现，均不经模型刷新。 */
 export interface TraceClient {
   bootstrap(): Promise<BootstrapDTO>;
   listSessions(): Promise<SessionSummary[]>;
   readTimeline(sessionId: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO>;
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO>;
+  checkUpdate?(): Promise<UpdateInfoDTO>;
   /** 取消可见面板的刷新，不影响 Codex 本身执行。 */
   dispose(): void;
 }

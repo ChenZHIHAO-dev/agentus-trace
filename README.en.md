@@ -56,14 +56,23 @@ GitHub's Code → Download ZIP and automatic Release `Source code` archives use 
 ### Method 2: Install a Release plugin archive
 
 1. Choose a version under [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), noting whether it is a prerelease.
-2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.5.zip`. It is prebuilt; use method 1 for `Source code` assets.
-3. Extract it, open a terminal in the folder containing scripts and dist, and run:
+2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.6.zip`. It is prebuilt; use method 1 for `Source code` assets.
+3. Extract the ZIP into a folder, for example `agentus-trace-0.1.6`. Do not run commands inside an archive preview.
+4. Open PowerShell (Terminal on macOS). First enter the **extracted folder**, replacing this example with its actual location:
+
+~~~powershell
+cd "D:\Downloads\agentus-trace-0.1.6"
+~~~
+
+On macOS: `cd "$HOME/Downloads/agentus-trace-0.1.6"`. You should now see `scripts` and `dist` directly. If extraction added an outer folder, enter the inner one.
+
+5. **Then run the installation command separately:**
 
 ~~~sh
 node scripts/install.mjs
 ~~~
 
-Registration, installation and verification run automatically. No npm build or Python is needed.
+6. Wait for **✅ [安装并验证成功]** (installed and verified). Registration and verification are automatic. No npm build or Python is needed.
 
 ### Method 3: Ask a coding agent to install
 
@@ -74,7 +83,7 @@ Please install Agentus Trace on this computer:
 https://github.com/ChenZHIHAO-dev/agentus-trace
 
 Read the current README and check Node.js 24+. Prefer the prebuilt agentus-trace-<version>.zip from Releases, report the version and prerelease status, and verify its SHA256 when supplied. Do not confuse Source code assets with prebuilt archives.
-For 0.1.5+, extract and run node scripts/install.mjs. The installer detects the Codex CLI, installs and verifies. If no usable prebuilt archive exists, clone the source and run node ./agentus-trace/scripts/install.mjs; the installer handles dependencies and the build.
+For 0.1.5+, extract the ZIP, cd into the extracted folder containing scripts/dist, then run node scripts/install.mjs. The installer detects the Codex CLI, installs and verifies. If no usable prebuilt archive exists, clone the source and run node ./agentus-trace/scripts/install.mjs; the installer handles dependencies and the build.
 Use the installer's default fixed user directory. Manual system PATH or PowerShell policy changes are unnecessary. Report the exact failed stage and cause if setup fails; preparation or registration alone is not overall success.
 After [安装并验证成功], report the version, persistent marketplace source, plugin cache and verification result. With 0.1.5+, installation is independent of the download folder; keep Node and the fixed install directories. Leave development-source retention to me.
 Do not quit desktop or stop running Agents automatically. Explain where to open Execution Trace in Codex, distinguishing protocol verification from a confirmed native desktop launch.
@@ -101,6 +110,30 @@ After first installation, let running tasks finish before fully quitting and reo
 Wait for “已绑定当前聊天”. Daily use needs no installation terminal, npm, demo or preview command.
 
 **With 0.1.5+, the download/extracted folder may be removed after successful installation.** The source is kept at CODEX_HOME/agentus-trace/marketplace (default ~/.codex/agentus-trace/marketplace); Codex manages the runtime cache. Keep those fixed directories and Node. Version 0.1.4 still depends on its original download folder: reinstall successfully with the newer installer before removing it. See [file retention, Chinese](docs/USAGE.md#安装后哪些文件要保留).
+
+## Update the plugin
+
+**After installing 0.1.6+, update from any directory with one command.** No source checkout is required.
+
+Windows PowerShell:
+
+~~~powershell
+node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"
+~~~
+
+macOS Terminal:
+
+~~~sh
+node "$HOME/.codex/agentus-trace/update.mjs"
+~~~
+
+It checks the latest published release (including prereleases), downloads the prebuilt ZIP, verifies SHA256, then installs and verifies. Add `--check` to check only. For a custom `CODEX_HOME`, use the actual command printed by the installer.
+
+Inside the panel, choose **“已绑定” → “检查更新”** to see the running panel/server versions and copy the command. Checks contact GitHub only when clicked; no chat content is sent. There is no automatic installation or desktop restart.
+
+**0.1.5 and earlier:** install a newer Release archive once, or run `git pull --ff-only` followed by `node scripts/install.mjs` in your source checkout. Subsequent updates can use the single command.
+
+A running service may retain old code. After tasks finish, quit desktop, **wait for its old main process to exit**, then reopen and confirm the version. The host's [known quick-relaunch exception](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found) is not declared fixed by the plugin cleanup changes.
 
 ## Data and compatibility
 

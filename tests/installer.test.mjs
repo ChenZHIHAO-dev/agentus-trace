@@ -49,7 +49,7 @@ async function fixture(t) {
     await rm(directory, { recursive: true, force: true });
   });
   const download = path.join(directory, "download space & chars"), home = path.join(directory, "codex-home");
-  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", ".mcp.json", "scripts/install.mjs", "scripts/install-support.mjs", "scripts/distribution.mjs", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
+  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", ".mcp.json", "scripts/install.mjs", "scripts/install-support.mjs", "scripts/distribution.mjs", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/update.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
     const target = path.join(download, file); await mkdir(path.dirname(target), { recursive: true }); await copyFile(file, target);
   }
   const info = JSON.parse(await readFile(".codex-plugin/plugin.json", "utf8"));
@@ -81,6 +81,7 @@ test("预构建单命令完成安装和真实MCP验证，移走下载目录后�
   const moved = path.join(f.directory, "moved-download"); assert.equal(path.dirname(moved), f.directory); await rename(f.download, moved);
   const check = await exec(process.execPath, [path.join(f.installed, "dist/verify-plugin.mjs")], { cwd: f.directory, env: f.env, windowsHide: true });
   assert.match(check.stdout, /验证通过/);
+  await access(path.join(f.home, "agentus-trace/update.mjs"));
   const list = await exec(process.execPath, [cli, "plugin", "list"], { cwd: f.directory, env: f.env, windowsHide: true });
   assert.equal(JSON.parse(list.stdout).marketplaceAvailable, true);
 });

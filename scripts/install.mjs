@@ -37,7 +37,7 @@ async function install() {
     execute(npm.command, [...npm.args, "ci", "--ignore-scripts"]);
     execute(process.execPath, [path.join(root, "scripts/build.mjs")]);
   } else console.log("检测到预构建插件包，跳过依赖下载和构建。");
-  for (const file of ["server.mjs", "viewer.html", "verify-plugin.mjs", "THIRD_PARTY_LICENSES.txt"]) {
+  for (const file of ["server.mjs", "viewer.html", "verify-plugin.mjs", "update.mjs", "THIRD_PARTY_LICENSES.txt"]) {
     if (!existsSync(path.join(root, "dist", file))) throw new Error("缺少运行文件dist/" + file + "，请下载完整插件ZIP或完整源码。");
   }
   step(3, "📁 准备固定安装源");
@@ -45,7 +45,7 @@ async function install() {
   // 安装源与下载目录分离；宿主缓存仍通过官方CLI管理，不直接写缓存。
   const marketplace = prepareOnly ? path.join(root, ".local/install-marketplace") : path.join(codexHome, "agentus-trace/marketplace");
   const plugin = path.join(marketplace, "plugins/agentus-trace");
-  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
+  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/update.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
     const target = path.join(plugin, file); await mkdir(path.dirname(target), { recursive: true });
     await copyFile(path.join(root, file), target);
   }
@@ -76,11 +76,16 @@ async function install() {
   console.log("✅ [注册完成] " + installed.name + " v" + installed.version);
   step(5, "🧪 验证实际安装副本");
   execute(process.execPath, [path.join(root, "dist/verify-plugin.mjs")]);
+  // 验证通过后才更新固定入口；以后删除源码/下载目录仍能运行更新器。
+  const updateScript = path.join(codexHome, "agentus-trace/update.mjs");
+  await copyFile(path.join(root, "dist/update.mjs"), updateScript);
   console.log(`\n✅ [安装并验证成功] Agentus Trace v${info.version}`);
   console.log("📍 固定安装源：" + catalogResult.installedRoot);
   console.log("📍 插件运行副本：" + installed.installedPath);
+  const quotedUpdate = process.platform === "win32" ? "'" + updateScript.replaceAll("'", "''") + "'" : "'" + updateScript.replaceAll("'", "'\\''") + "'";
+  console.log("🔄 以后更新：node " + quotedUpdate);
   console.log("下载/解压目录已不作为市场来源，可删除；Node和以上固定目录请保留。源码如需继续开发可自行保留。");
-  console.log("👉 待任务结束后完整退出并重开桌面，再进入：目标聊天 → 右侧新建标签页（＋）→“打开”旁⋯ →“执行轨迹”。");
+  console.log("👉 待任务结束后完整退出桌面，等旧桌面主进程退出后再打开（不要立即重开），再进入：目标聊天 → 右侧新建标签页（＋）→“打开”旁⋯ →“执行轨迹”。");
   console.log("这是独立协议验证；实际桌面入口尚需打开确认。安装器不会重启桌面或停止任务。");
 }
 try { await install(); } catch (error) {
