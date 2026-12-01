@@ -1,0 +1,32 @@
+name: 问题报告 / Bug report
+description: 描述安装、绑定、解析或界面问题。
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Agentus Trace 与桌面版本
+      placeholder: Agentus Trace 0.1.4; Windows desktop package ...
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 系统
+      options:
+        - Windows
+        - macOS
+        - Linux / preview only
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤、预期和实际表现
+      description: 尽量使用合成示例。不要粘贴真实对话、个人路径、API Key 或完整日志。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 已脱敏的错误文字或截图
+      description: 请区分插件独立验证、浏览器预览与实际桌面入口。

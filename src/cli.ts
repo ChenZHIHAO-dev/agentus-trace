@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { VERSION } from "./core/version.js";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -15,7 +16,7 @@ async function main(): Promise<void> {
     help: { type: "boolean", short: "h", default: false },
   } });
   if (values.help) {
-    console.log("Agentus Trace 0.1.3\n\n默认：MCP stdio 插件服务\n--preview        启动本地预览\n--demo           使用合成演示数据\n--session <id>   预览指定聊天\n--home <path>    指定 Codex 数据目录\n--port <port>    预览端口（默认 4617；0 为自动分配）");
+    console.log("Agentus Trace " + VERSION + "\n\n默认：MCP stdio 插件服务\n--preview        启动本地预览\n--demo           使用合成演示数据\n--session <id>   预览指定聊天\n--home <path>    指定 Codex 数据目录\n--port <port>    预览端口（默认 4617；0 为自动分配）");
     return;
   }
   // 装配入口统一选择数据源：演示读合成数据，真实模式由 Service 编排只读 DAO；UI 不直接读日志。

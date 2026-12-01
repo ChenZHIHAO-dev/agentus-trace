@@ -1,11 +1,12 @@
-import type { SessionSummary, TimelineDTO, TraceDetailDTO } from "../core/contracts.ts";
+import { summarizeExecution } from "../core/execution.js";
+import type { ExecutionDTO, SessionSummary, TimelineDTO, TraceDetailDTO } from "../core/contracts.ts";
 import { CodexNormalizer } from "../adapters/codex/normalizer.ts";
 import { CodexSessionRepository } from "../adapters/codex/session-repository.ts";
 import type { SessionCursor } from "../adapters/codex/session-repository.ts";
 
 interface CachedSession {
   normalizer: CodexNormalizer; cursor: SessionCursor; summary?: SessionSummary;
-  revision: number; diagnostics: string[]; queue: Promise<void>; abort: AbortController;
+  execution?: ExecutionDTO; executionRevision?: number; revision: number; diagnostics: string[]; queue: Promise<void>; abort: AbortController;
 }
 const MAX_SESSIONS = 4;
 const MAX_PAGE = 300;
@@ -72,9 +73,10 @@ export class TraceService {
   }
 
   // 分页面向有限的归一化窗口，不承诺回读全部旧历史；列表不携带详情正文。
-  async readTimeline(id: string, before?: number, limit = 100): Promise<TimelineDTO> {
+  async readTimeline(id: string, before?: number, limit = 100, sinceRevision?: number): Promise<TimelineDTO> {
     const value = await this.refresh(id);
     const all = value.normalizer.snapshot().slice(-MAX_EVENTS);
+    if (value.executionRevision !== value.revision) { value.execution = summarizeExecution(all.map(detail => detail.event)); value.executionRevision = value.revision; }
     const count = Math.max(1, Math.min(MAX_PAGE, Number.isFinite(limit) ? Math.floor(limit) : 100));
     const end = before === undefined ? all.length : Math.max(0, Math.min(all.length, Number.isFinite(before) ? Math.floor(before) : all.length));
     const start = Math.max(0, end - count);
@@ -83,7 +85,7 @@ export class TraceService {
     return {
       session: { ...value.summary!, model: value.summary!.model ?? all.findLast(detail => detail.event.model)?.event.model }, events: all.slice(start, end).map(detail => structuredClone(detail.event)),
       total: all.length, hasMore: start > 0, nextBefore: start > 0 ? start : undefined,
-      revision: value.revision, generation: value.cursor.generation, diagnostics: diagnostics.slice(0, 24), metrics: value.normalizer.getMetrics(),
+      revision: value.revision, generation: value.cursor.generation, diagnostics: diagnostics.slice(0, 24), metrics: value.normalizer.getMetrics(), execution: sinceRevision === value.revision ? undefined : structuredClone(value.execution),
     };
   }
 

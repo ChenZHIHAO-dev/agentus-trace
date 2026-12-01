@@ -1,3 +1,5 @@
+import { describeOperation } from "./adapters/codex/activity.js";
+import { summarizeExecution } from "./core/execution.js";
 import { TraceStatistics } from "./core/statistics.js";
 import type { SessionSummary, TimelineDTO, TraceDetailDTO, TraceEventDTO, TraceKind, TraceStatus, TraceMetricsDTO } from "./core/contracts.js";
 
@@ -9,7 +11,7 @@ const session: SessionSummary = {
 function step(index: number, kind: TraceKind, title: string, preview: string, start: number, duration?: number,
   options: Partial<TraceEventDTO> = {}, input?: unknown, output?: unknown): TraceDetailDTO {
   return {
-    event: { id: "demo-" + index, sessionId: session.id, turnId: "demo-turn", turnNumber: 1, kind, title, preview,
+    event: { id: "demo-" + index, sessionId: session.id, turnId: "demo-turn", turnNumber: 1, inputNumber: kind === "user" ? 1 : undefined, kind, title, preview,
       timestamp: new Date(base + start).toISOString(), endTime: duration === undefined ? undefined : new Date(base + start + duration).toISOString(),
       durationMs: duration, status: "recorded", actor: "主 Agent", rawRefs: [{ line: index + 1, recordType: "synthetic" }], ...options },
     input, output, raw: [{ type: "synthetic_demo", note: "此数据由项目人工构造，不是真实会话。", index }],
@@ -48,7 +50,7 @@ const details: TraceDetailDTO[] = [
     { cmd: "git diff --check" }, "exit_code: 0"),
   step(13, "context", "模型请求用量", "输入25000，输出300", 1200, undefined, { tokens: { inputTokens: 25000, cachedInputTokens: 20000, outputTokens: 300, reasoningOutputTokens: 120, totalTokens: 25300 }, tokenScope: "request", responseId: "synthetic-response-1" }),
   step(14, "context", "模型请求用量", "输入26000，输出2500", 12500, undefined, { tokens: lastTokens, tokenScope: "request", responseId: "synthetic-response-2" }),
-  step(15, "system", "回合结束", "合成回合，含工具和等待的平均输出速率200 tok/s", 14000, undefined, { tokens: totalTokens, tokenScope: "turn", timing }),
+  step(15, "system", "回合结束", "合成回合，含工具和等待的平均输出速率200 tok/s", 14000, undefined, { tokens: totalTokens, tokenScope: "turn", timing, boundary: "complete" }),
   step(12, "assistant", "Agent 回答", "已删除重复请求入口，6 项相关测试通过。修改集中在搜索组件和对应测试。", 13000),
  ].sort((a, b) => Date.parse(a.event.timestamp) - Date.parse(b.event.timestamp));
 
@@ -56,6 +58,7 @@ const demoStatistics = new TraceStatistics(); demoStatistics.registerTurn();
 const demoSteps = new Map<string, number>();
 for (const detail of details) {
   if (detail.event.callId) { const step = (demoSteps.get(detail.event.sessionId) ?? 0) + 1; demoSteps.set(detail.event.sessionId, step); detail.event.stepNumber = step; }
+  detail.event.operation = describeOperation(detail, session.cwd);
   demoStatistics.updateEvent(detail.event);
 }
 demoStatistics.completeTurn(timing); metrics.statistics = demoStatistics.snapshot();
@@ -63,14 +66,14 @@ demoStatistics.completeTurn(timing); metrics.statistics = demoStatistics.snapsho
 /** 演示数据与真实日志完全分开，截图和公开测试只使用合成记录。 */
 export class DemoReader {
   async listSessions(): Promise<SessionSummary[]> { return [session]; }
-  async readTimeline(id: string, before?: number, limit = 100): Promise<TimelineDTO> {
+  async readTimeline(id: string, before?: number, limit = 100, sinceRevision?: number): Promise<TimelineDTO> {
     if (id !== session.id && id !== "demo-worker") throw new Error("演示会话不存在。");
     const events = details.filter(item => id === session.id || item.event.sessionId === id).map(item => item.event);
     const end = Math.min(before ?? events.length, events.length);
     const start = Math.max(0, end - limit);
     return { session: id === session.id ? session : { ...session, id, title: "测试子任务", parentId: session.id },
       events: events.slice(start, end), total: events.length, hasMore: start > 0, nextBefore: start > 0 ? start : undefined,
-      revision: 1, generation: 1, metrics: id === session.id ? metrics : undefined, diagnostics: ["合成演示数据；不会读取电脑上的真实会话。"] };
+      revision: 1, generation: 1, execution: sinceRevision === 1 ? undefined : summarizeExecution(events), metrics: id === session.id ? metrics : undefined, diagnostics: ["合成演示数据；不会读取电脑上的真实会话。"] };
   }
   async readDetail(_id: string, eventId: string): Promise<TraceDetailDTO> {
     const detail = details.find(item => item.event.id === eventId);

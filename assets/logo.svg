@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Agentus Trace</title>
+  <rect width="64" height="64" rx="14" fill="#202B29"/>
+  <path d="M18 46V21h28" fill="none" stroke="#F3F0E7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 34h15v12h13" fill="none" stroke="#A9CDB9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="46" cy="21" r="4" fill="#F3F0E7"/>
+  <circle cx="46" cy="46" r="4" fill="#A9CDB9"/>
+</svg>

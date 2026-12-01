@@ -1,3 +1,4 @@
+import { PUBLIC_FILES } from "./distribution.mjs";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,17 +8,17 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const marketplace = path.join(root, ".local", "install-marketplace");
 const plugin = path.join(marketplace, "plugins", "agentus-trace");
 const prepareOnly = process.argv.includes("--prepare-only");
-for (const file of ["server.mjs", "viewer.html", "THIRD_PARTY_LICENSES.txt"]) {
+for (const file of ["server.mjs", "viewer.html", "verify-plugin.mjs", "THIRD_PARTY_LICENSES.txt"]) {
   try { await readFile(path.join(root, "dist", file)); } catch { throw new Error("请先运行 npm run build。"); }
 }
 await mkdir(path.join(plugin, ".codex-plugin"), { recursive: true });
 await mkdir(path.join(plugin, "dist"), { recursive: true });
 await mkdir(path.join(marketplace, ".agents", "plugins"), { recursive: true });
-for (const file of ["server.mjs", "viewer.html", "THIRD_PARTY_LICENSES.txt"]) {
+for (const file of ["server.mjs", "viewer.html", "verify-plugin.mjs", "THIRD_PARTY_LICENSES.txt"]) {
   await copyFile(path.join(root, "dist", file), path.join(plugin, "dist", file));
 }
 // 只复制可公开的说明和配图；不递归复制项目，避免带入本地指令或真实会话。
-for (const file of ["LICENSE", "README.md", "README.en.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md", "docs/USAGE.md", "docs/DEVELOPMENT.md", "docs/media/demo-timeline.png", "docs/media/demo-details.png", "docs/media/native-entry-home.png", "docs/media/native-entry-menu.png", "docs/media/demo-selection.png"]) {
+for (const file of PUBLIC_FILES) {
   const target = path.join(plugin, file);
   await mkdir(path.dirname(target), { recursive: true });
   await copyFile(path.join(root, file), target);

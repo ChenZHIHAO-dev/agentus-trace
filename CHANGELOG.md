@@ -2,6 +2,19 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 0.1.4
+
+- 新增当前执行卡片，显示未记录结束的调用、最近输入和有效记录；明确的exec/wait运行句柄用于排除已续读完成的旧调用。
+- 新增“过程 / 文件 / 异常”视图，按用户输入分段并保留原Codex回合；有保存计划时直接展示，否则按工具行为分类。
+- 文件视图关联读取、补丁/命令目标和验证事件。命令显式路径与同回合后续验证分开，不推定覆盖或当前磁盘状态。
+- 用户补充消息独立标记。失败后同参数/同目标操作只给候选关联，并可跳转原始依据。
+- 较早证据可直接打开详情，无需先翻到当前百条窗口；摘要按revision缓存，无变化时省去重复传输。
+- 原创SVG Logo用于界面、favicon和GitHub；整理双语README、贡献入口和品牌说明。
+- 提供白名单预构建ZIP及独立打包验证器，终端安装无需npm依赖或源码构建。Node24与Codex CLI仍为运行依赖。
+- 运行版本统一取package.json，构建时校验插件清单版本；不增加模型调用、数据库或C++依赖。
+
+English: execution/process/file/issue views with evidence-based relationships, direct navigation outside the visible page, revision caching, original SVG branding and prebuilt installation.
+
 ## 0.1.3
 
 - 修复固定阅读位置时只更新旧行、不接收新尾部的问题；新增记录提示保留阅读位置。详情保留旧内容异步刷新，避免慢响应被持续更新饿死。

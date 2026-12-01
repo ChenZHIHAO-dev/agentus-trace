@@ -283,3 +283,12 @@ test("前后分页使用稳定回合编号，整段统计不随三条窗口改�
   assert.equal(latest.metrics?.statistics?.turns, 12); assert.equal(older.metrics?.statistics?.turns, 12);
   assert.equal(older.metrics?.statistics?.userMessages, 12);
 });
+
+test("过程摘要按版本缓存，无变化不重复传输，追加后包含新的用户分段", async t => {
+  const f = await fixture(t); await writeFile(f.path(A), header(A) + message("first", "a"));
+  const first = await f.service.readTimeline(A); assert.ok(first.execution);
+  const same = await f.service.readTimeline(A, undefined, 1, first.revision); assert.equal(same.execution, undefined);
+  await appendFile(f.path(A), message("supplement", "a"));
+  const added = await f.service.readTimeline(A, undefined, 1, first.revision);
+  assert.equal(added.execution?.segments.filter(s => s.inputId).length, 2);
+});

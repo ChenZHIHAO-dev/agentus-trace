@@ -4,7 +4,7 @@ import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceDetailDTO } from "
 
 interface Reader {
   listSessions(): Promise<SessionSummary[]>;
-  readTimeline(id: string, before?: number, limit?: number): Promise<TimelineDTO>;
+  readTimeline(id: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO>;
   readDetail(id: string, eventId: string): Promise<TraceDetailDTO>;
 }
 /** 手动预览可明确选择本地记录，但选择结果不是桌面当前聊天的身份通知。 */
@@ -46,11 +46,13 @@ export async function startPreviewServer(reader: Reader, html: string, options: 
       if (!id) return json(400, { error: "请选择会话。" });
       if (url.pathname === "/api/timeline") {
         const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) : undefined;
+        const sinceRevision = url.searchParams.has("sinceRevision") ? Number(url.searchParams.get("sinceRevision")) : undefined;
+        if (sinceRevision !== undefined && (!Number.isSafeInteger(sinceRevision) || sinceRevision < -1)) return json(400, { error: "无效的版本号。" });
         const limit = url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 100;
         if ((before !== undefined && (!Number.isSafeInteger(before) || before < 0)) || !Number.isInteger(limit) || limit < 1 || limit > 300) {
           return json(400, { error: "分页参数无效。" });
         }
-        return json(200, await reader.readTimeline(id, before, limit));
+        return json(200, await reader.readTimeline(id, before, limit, sinceRevision));
       }
       if (url.pathname === "/api/detail") {
         const eventId = url.searchParams.get("eventId");

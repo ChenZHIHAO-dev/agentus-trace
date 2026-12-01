@@ -1,3 +1,4 @@
+import { VERSION } from "../core/version.js";
 import { App, applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from "@modelcontextprotocol/ext-apps";
 import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO } from "../core/contracts.js";
 
@@ -12,7 +13,7 @@ function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredCon
 
 /** 原生模式通过 MCP Apps 宿主桥读数；UI 不读日志路径，也不自行认定当前聊天身份。 */
 export class NativeTraceClient implements TraceClient {
-  private readonly app = new App({ name: "Agentus Trace", version: "0.1.3" });
+  private readonly app = new App({ name: "Agentus Trace", version: VERSION });
   private token = "";
   private initial?: BootstrapDTO;
   private disposed = false;
@@ -71,8 +72,8 @@ export class NativeTraceClient implements TraceClient {
     if (this.disposed) throw new Error("面板已关闭。");
     return unwrap<T>(await this.app.callServerTool({ name, arguments: { ...args, token: this.token } }));
   }
-  readTimeline(sessionId: string, before?: number, limit?: number): Promise<TimelineDTO> {
-    return this.call("trace_timeline", { sessionId, before, limit });
+  readTimeline(sessionId: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO> {
+    return this.call("trace_timeline", { sessionId, before, limit, sinceRevision });
   }
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO> {
     return this.call("trace_detail", { sessionId, eventId });
@@ -99,8 +100,8 @@ export class PreviewTraceClient implements TraceClient {
   }
   bootstrap(): Promise<BootstrapDTO> { return this.get("/api/bootstrap"); }
   listSessions(): Promise<SessionSummary[]> { return this.get("/api/sessions"); }
-  readTimeline(sessionId: string, before?: number, limit?: number): Promise<TimelineDTO> {
-    return this.get("/api/timeline", { sessionId, before, limit });
+  readTimeline(sessionId: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO> {
+    return this.get("/api/timeline", { sessionId, before, limit, sinceRevision });
   }
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO> {
     return this.get("/api/detail", { sessionId, eventId });

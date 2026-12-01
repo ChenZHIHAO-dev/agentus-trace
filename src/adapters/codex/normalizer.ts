@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import type { TraceDetailDTO, TraceKind, TraceStatus, TraceMetricsDTO, TokenUsageDTO } from "../../core/contracts.ts";
 
+import { describeOperation } from "./activity.js";
 import { TraceStatistics } from "../../core/statistics.js";
 import type { EventContribution } from "../../core/statistics.js";
 import type { TurnTimingDTO } from "../../core/contracts.js";
 import { tokenUsage, turnTiming } from "../../core/metrics.js";
 
 type Row = Record<string, unknown>;
-interface Scope { index: number; id: string; explicit: boolean; ended: boolean; number?: number; steps?: number; timing?: TurnTimingDTO; }
+interface Scope { index: number; id: string; explicit: boolean; ended: boolean; number?: number; steps?: number; inputs?: number; timing?: TurnTimingDTO; }
 interface Entry { contribution?: EventContribution; detail: TraceDetailDTO; scope: Scope; forms: Set<string>; text: string; phase: string; lastLine: number; bytes: number; providerTurn?: string; toolKey?: string; itemKeys: Set<string>; itemId?: string; }
 const TEXT_BYTES = 256 * 1024;
 const OPAQUE_KEYS = new Set(["encrypted_content", "encryptedContent", "signature", "thought_signature", "thoughtSignature", "base64", "bytes", "blob"]);
@@ -125,6 +126,7 @@ export class CodexNormalizer {
   private readonly dirty = new Set<Entry>();
   private totalBytes = 0;
   private contextModel = "";
+  private contextCwd = "";
   private metrics: TraceMetricsDTO = {};
   private readonly statistics = new TraceStatistics();
   private turnTokens = new Map<string, TokenUsageDTO>();
@@ -160,12 +162,13 @@ export class CodexNormalizer {
     const scope = this.scope({ ...payload, turn_id: first(payload.turn_id, payload.turnId, providerTurn) }, line, isStart, isUser);
     if (isStart) {
       this.metrics.currentTurn = undefined;
-      this.add(scope, "system", "回合开始", payload, record, line, recordType, timestamp); return;
+      const entry = this.add(scope, "system", "回合开始", payload, record, line, recordType, timestamp); entry.detail.event.boundary = "start"; return;
     }
     if (recordType === "event_msg" && ["task_complete", "turn_complete", "turn_aborted", "turn_cancelled", "task_failed"].includes(kind)) {
       scope.ended = true;
       const entry = this.add(scope, "system", kind.includes("abort") || kind.includes("cancel") ? "回合已中断" : kind.includes("failed") ? "回合失败" : "回合结束", payload, record, line, recordType, timestamp);
       entry.detail.event.status = kind.includes("abort") || kind.includes("cancel") ? "cancelled" : kind.includes("failed") ? "failed" : "recorded";
+      entry.detail.event.boundary = kind.includes("abort") || kind.includes("cancel") ? "cancelled" : kind.includes("failed") || payload.error ? "failed" : "complete";
       entry.detail.event.durationMs = duration(payload);
       const timing = turnTiming(scope.id, duration(payload), payload.time_to_first_token_ms, this.turnTokens.get(scope.id)?.outputTokens);
       timing.turnNumber = scope.number;
@@ -177,6 +180,7 @@ export class CodexNormalizer {
       return;
     }
     if (recordType === "session_meta" || recordType === "turn_context") {
+      if (str(payload.cwd)) this.contextCwd = clip(str(payload.cwd), 2048).text;
       if (str(payload.model)) this.contextModel = clip(str(payload.model), 512).text;
       this.add(scope, "context", recordType === "session_meta" ? "会话信息" : "回合上下文", payload, record, line, recordType, timestamp); return;
     }
@@ -252,6 +256,9 @@ export class CodexNormalizer {
   private enforceBounds(): void {
     for (const entry of this.dirty) {
       if (!this.active.has(entry)) continue;
+      const fact = describeOperation(entry.detail, this.contextCwd);
+      if (fact && (entry.detail.input !== undefined || !entry.detail.event.operation)) entry.detail.event.operation = fact;
+      else if (fact?.handle && entry.detail.event.operation) entry.detail.event.operation.handle = fact.handle;
       entry.contribution = this.statistics.updateEvent(entry.detail.event, entry.contribution);
       this.totalBytes -= entry.bytes;
       entry.bytes = encoder.encode(printable(entry.detail)).length;
@@ -276,6 +283,7 @@ export class CodexNormalizer {
         const schemaOmitted = entry.detail.metadata?.schema !== undefined || entry.detail.metadata?.schemaOmitted === true;
         const usageOmitted = entry.detail.event.usage !== undefined || entry.detail.metadata?.usageOmitted === true;
         delete entry.detail.event.usage;
+        delete entry.detail.event.operation;
         entry.detail.metadata = { _traceNote: "Metadata omitted by the shared detail memory budget", ...(schemaOmitted ? { schemaOmitted: true } : {}), ...(usageOmitted ? { usageOmitted: true } : {}) };
         entry.detail.output = entry.detail.event.preview + "\n[detail omitted by memory budget]";
         entry.detail.event.truncated = true;
@@ -313,6 +321,7 @@ export class CodexNormalizer {
       detail: { event: { id: this.sessionId + ":line:" + line, sessionId: this.sessionId, turnId: scope.id, turnNumber: scope.number, kind, title, preview: preview(projected.value), timestamp, status: "recorded", actor: kind === "user" ? "user" : this.sessionId, rawRefs: [] }, raw: [] },
       scope, forms: new Set(), text: "", phase: "", lastLine: line, bytes: 0, itemKeys: new Set(),
     };
+    if (kind === "user") entry.detail.event.inputNumber = scope.inputs = (scope.inputs ?? 0) + 1;
     entry.detail.output = projected.value;
     if (this.contextModel) entry.detail.event.model = this.contextModel;
     entry.detail.event.truncated = projected.truncated || undefined;
@@ -331,6 +340,7 @@ export class CodexNormalizer {
     entry.detail.event.truncated ||= projected.truncated || undefined;
     if (projected.omitted) this.note("Encrypted or opaque payloads omitted: raw contains a bounded readable projection, not the complete source record");
     this.recordMetadata(entry, record, recordType);
+    const recordedAt = str(row(record).timestamp); if (recordedAt) entry.detail.event.lastRecordedAt = recordedAt;
     entry.lastLine = Math.max(entry.lastLine, line); this.dirty.add(entry);
   }
   /** 展示层只接收已记录的结构信息；不补造工具schema或模型请求。 */

@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, copyFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -34,6 +36,26 @@ test("安装产物在项目之外、没有node_modules时可独立提供MCP与�
     await client.close();
     // 该路径由本测试mkdtemp创建，固定在系统临时目录的独占前缀内。
     if (!directory.startsWith(join(tmpdir(), "agentus-package-test-"))) throw new Error("Unexpected temporary path");
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("发行包验证器在没有源码或SDK目录的独立目录中可运行", { timeout: 20_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agentus-release-test-"));
+  const info = JSON.parse(await readFile(".codex-plugin/plugin.json", "utf8"));
+  const home = join(directory, "home");
+  const installed = join(home, "plugins/cache/agentus-local/agentus-trace", info.version);
+  await mkdir(join(directory, "dist"), { recursive: true }); await mkdir(join(directory, ".codex-plugin"));
+  await writeFile(join(directory, ".codex-plugin/plugin.json"), JSON.stringify(info));
+  await copyFile("dist/verify-plugin.mjs", join(directory, "dist/verify-plugin.mjs"));
+  await mkdir(join(installed, "dist"), { recursive: true });
+  for (const name of ["server.mjs", "viewer.html", "THIRD_PARTY_LICENSES.txt"]) await copyFile(join("dist", name), join(installed, "dist", name));
+  await writeFile(join(installed, ".mcp.json"), JSON.stringify({ mcpServers: { agentus_trace: { command: process.execPath, args: ["./dist/server.mjs"], cwd: "." } } }));
+  try {
+    const result = await promisify(execFile)(process.execPath, [join(directory, "dist/verify-plugin.mjs"), "--home", home], { cwd: directory, env: { ...process.env, NODE_PATH: "" }, windowsHide: true });
+    assert.match(result.stdout, /实际配置启动成功/);
+  } finally {
+    if (!directory.startsWith(join(tmpdir(), "agentus-release-test-"))) throw new Error("Unexpected temporary path");
     await rm(directory, { recursive: true, force: true });
   }
 });

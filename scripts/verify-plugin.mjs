@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { values } = parseArgs({ options: { session: { type: "string" }, home: { type: "string" } } });
-const packageInfo = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+const packageInfo = JSON.parse(await readFile(path.join(root, ".codex-plugin", "plugin.json"), "utf8"));
 const codexHome = path.resolve(values.home ?? process.env.CODEX_HOME ?? path.join(homedir(), ".codex"));
 const installed = path.join(codexHome, "plugins", "cache", "agentus-local", "agentus-trace", packageInfo.version);
 const descriptor = JSON.parse(await readFile(path.join(installed, ".mcp.json"), "utf8"));

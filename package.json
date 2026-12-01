@@ -1,6 +1,6 @@
 {
   "name": "agentus-trace",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Codex 聊天内的轻量执行轨迹面板",
   "private": true,
   "type": "module",
@@ -18,7 +18,8 @@
     "preview": "node dist/server.mjs --preview",
     "plugin:install": "node scripts/install.mjs",
     "pretest": "npm run build",
-    "plugin:verify": "node scripts/verify-plugin.mjs"
+    "plugin:verify": "node scripts/verify-plugin.mjs",
+    "package": "npm run build && node scripts/package.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

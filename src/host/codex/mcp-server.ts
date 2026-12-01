@@ -1,3 +1,4 @@
+import { VERSION } from "../../core/version.js";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -5,7 +6,7 @@ import type { SessionSummary, TimelineDTO, TraceDetailDTO } from "../../core/con
 
 export const VIEW_URI = "ui://agentus-trace/viewer.html";
 export interface TraceReader {
-  readTimeline(id: string, before?: number, limit?: number): Promise<TimelineDTO>;
+  readTimeline(id: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO>;
   readDetail(id: string, eventId: string): Promise<TraceDetailDTO>;
   isRelatedTo?(rootId: string, id: string): Promise<boolean>;
 }
@@ -36,7 +37,7 @@ export class ConversationBindings {
 }
 
 export function createTraceServer(reader: TraceReader, html: string): McpServer {
-  const server = new McpServer({ name: "agentus-trace", version: "0.1.3" });
+  const server = new McpServer({ name: "agentus-trace", version: VERSION });
   const bindings = new ConversationBindings();
   const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
   server.registerResource("执行轨迹", VIEW_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
@@ -76,12 +77,12 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
   const common = { token: z.string().min(1), sessionId: z.string().optional() };
   server.registerTool("trace_timeline", {
     title: "读取轨迹", description: "读取当前绑定聊天的有限轨迹，供面板刷新和历史分页。",
-    inputSchema: { ...common, before: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(300).optional() },
+    inputSchema: { ...common, before: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(300).optional(), sinceRevision: z.number().int().min(-1).optional() },
     annotations, _meta: { ui: { visibility: ["app"] } },
   }, async (args, extra) => {
     try {
       const scope = bindings.require(args.token, extra._meta);
-      const dto = await reader.readTimeline(await select(scope, args.sessionId), args.before, args.limit);
+      const dto = await reader.readTimeline(await select(scope, args.sessionId), args.before, args.limit, args.sinceRevision);
       return { content: [], structuredContent: { ...dto } };
     } catch (error) { return errorResult(error); }
   });

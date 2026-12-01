@@ -5,13 +5,17 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 await mkdir(path.join(root, "dist"), { recursive: true });
+const packageInfo = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+const manifest = JSON.parse(await readFile(path.join(root, ".codex-plugin/plugin.json"), "utf8"));
+if (packageInfo.version !== manifest.version) throw new Error("package.json与插件清单版本不一致。");
+const logo = await readFile(path.join(root, "assets/logo.svg"), "utf8");
 const ui = await build({
   absWorkingDir: root, entryPoints: ["src/ui/main.ts"], bundle: true, minify: true,
-  platform: "browser", target: "es2022", format: "iife", write: false, metafile: true,
+  platform: "browser", target: "es2022", format: "iife", write: false, metafile: true, loader: { ".svg": "text" },
 });
 const css = await readFile(path.join(root, "src/ui/styles.css"), "utf8");
 const script = ui.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Agentus Trace · 执行轨迹</title><style>' +
+const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="' + ("data:image/svg+xml," + encodeURIComponent(logo)) + '"><title>Agentus Trace · 执行轨迹</title><style>' +
   css.replace(/<\/style/gi, "<\\/style") + '</style></head><body><main id="app"></main><script>' + script + '</script></body></html>';
 await writeFile(path.join(root, "dist/viewer.html"), html, "utf8");
 const server = await build({
@@ -19,9 +23,12 @@ const server = await build({
   platform: "node", target: "node24", format: "esm", metafile: true,
   banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
 });
+// 安装验证同样打包依赖，下载发行包后无需npm安装依赖。
+const verifier = await build({ absWorkingDir: root, entryPoints: ["scripts/verify-plugin.mjs"], outfile: "dist/verify-plugin.mjs", bundle: true, platform: "node", target: "node24", format: "esm", metafile: true,
+  banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' } });
 // 分发的单文件服务包含依赖实现，随产物保留实际打包依赖的完整许可。
 const packages = new Map();
-for (const input of [...Object.keys(ui.metafile.inputs), ...Object.keys(server.metafile.inputs)]) {
+for (const input of [...Object.keys(ui.metafile.inputs), ...Object.keys(server.metafile.inputs), ...Object.keys(verifier.metafile.inputs)]) {
   if (!input.includes("node_modules/")) continue;
   let directory = path.dirname(path.resolve(root, input));
   while (directory.startsWith(root) && directory !== root) {
@@ -42,4 +49,4 @@ for (const [name, { directory, meta }] of [...packages].sort(([a], [b]) => a.loc
   if (!found) throw new Error("找不到已打包依赖的许可文本：" + name);
 }
 await writeFile(path.join(root, "dist/THIRD_PARTY_LICENSES.txt"), notices);
-console.log("构建完成：dist/server.mjs + dist/viewer.html（含第三方许可）");
+console.log("构建完成：dist/server.mjs + dist/viewer.html + dist/verify-plugin.mjs（含第三方许可）");

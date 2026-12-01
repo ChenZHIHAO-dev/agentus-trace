@@ -111,7 +111,7 @@ legacy .codex-plugin/plugin.json + .mcp.json使用args ./dist/server.mjs和cwd .
 这些项目拥有自己的客户端与运行时，不能用其tab/路由实现证明Codex允许任意UI注入。Windows当前聊天入口和metadata实传已有确认；A/B切换与完整生命周期仍单独验收。
 
 
-## 0.1.3框选与用量口径
+## 框选与用量口径
 
 [core/metrics.ts](../src/core/metrics.ts)只处理明确数值，不按字符估Token。token_usage_record的usage/turn_token_usage/thread_token_usage分别为请求、整轮和线程快照；token_count.info提供累计/最近用量与上下文窗口。统计按最新快照覆盖，不能把快照反复相加。对应官方定义见[TokenUsageRecord](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs)。
 
@@ -140,3 +140,32 @@ TaskComplete的duration_ms/time_to_first_token_ms是回合口径；只对输出�
 可见且未暂停时每秒检查，follow只控制滚动，不控制读数。refreshPinnedWindow更新已显示行，并只追加与窗口尾部连续的新事件，最多保留300行；断开或满额时使用新增提示。latestTailId独立于显示窗口跟踪尾部，即使总事件量达到3000保留上限也能提示新记录。
 
 详情缓存另存版本标识，版本过期仍保留内容；每个键最多一个在途请求。迟到但同聊天/同generation的内容可先显示，较旧版本不覆盖更新的列表状态，再补读新版本。换源/聊天仍拒绝迟到结果；无变化时不重新读取详情。
+
+
+## 执行过程与代码层级
+
+| 文件/目录 | 职责 |
+| --- | --- |
+| src/core/contracts.ts | DTO、操作事实、证据引用与过程合同 |
+| src/adapters/codex/activity.ts | 有限命令/补丁/计划语义提取，不执行输入脚本 |
+| src/adapters/codex/normalizer.ts | 调用/返回归并、输入编号、明确回合边界与操作事实 |
+| src/core/execution.ts | 纯投影：当前状态、输入分段、文件/验证及候选后续关联 |
+| src/reader/trace-service.ts | 只读DAO编排、会话隔离、按revision缓存与摘要传输 |
+| src/ui/execution-view.ts | 过程/文件/异常呈现；使用共享dom.ts控件 |
+| src/ui/viewer.ts | 阅读状态、视图导航、证据详情、刷新生命周期 |
+| src/core/version.ts | 从package.json取运行版本，构建时内联 |
+| scripts/distribution.mjs | 安装和发行共用的公开文件白名单 |
+
+核心运行语言为TypeScript，Node24承载MCP和文件读取，浏览器原生DOM/CSS负责显示。没有Python服务、C++编译层或大型图数据库。Python标准库只用于开发期公开边界测试及ZIP打包，不是插件运行依赖。
+
+操作事实区分补丁、工具参数与命令目标；shell只识别有限的直白命令，复合脚本和JS编排保持整体。计划只读取已保存plan条目。用户补充只增加阅读分段，不改写Codex turnId。候选重试限制在同一输入分段，依据完整保留参数指纹或明确目标，不按相邻位置认定因果。
+
+过程摘要每个来源版本计算一次；UI传sinceRevision，未变化时不重复传输摘要。列表有界，详情沿原有能力令牌按需读取；较早证据采用单个固定详情项，不强行拼进当前分页。
+
+## 生成发行包
+
+~~~sh
+npm run package
+~~~
+
+输出在被忽略的.scratch/releases，仅按白名单打包，无个人Node路径、AGENTS、真实日志和本地规划。构建同时生成dist/verify-plugin.mjs，发行包安装/验证均无需node_modules。发布前审查ZIP文件列表、校验SHA256、执行独立目录验证并等待三平台CI；使用同一份文件作为release资产。

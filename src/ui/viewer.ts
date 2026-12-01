@@ -1,4 +1,7 @@
-import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO } from "../core/contracts.js";
+import logoSvg from "../../assets/logo.svg";
+import { renderCurrent, renderTasks, renderFiles, renderIssues } from "./execution-view.js";
+import { element, action, icon, clock } from "./dom.js";
+import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO, ExecutionDTO } from "../core/contracts.js";
 import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow } from "./view-model.js";
 import { formatTokens, percent, selectedRequestTokens } from "../core/metrics.js";
 import type { KindFilter, OverviewLayout } from "./view-model.js";
@@ -19,7 +22,7 @@ interface ReadingState {
   tab: string;
   query: string;
   filter: KindFilter;
-  view: "ledger" | "parallel";
+  view: "ledger" | "parallel" | "tasks" | "files" | "issues";
   // follow 控制是否自动滚到末尾；paused 控制是否继续读数，二者独立。
   follow: boolean;
   paused: boolean;
@@ -28,7 +31,7 @@ interface ReadingState {
   observedAt?: number;
   selectedId?: string;
   range?: { ids: string[]; from: number; to: number; layout: OverviewLayout };
-  metrics?: TraceMetricsDTO;
+  metrics?: TraceMetricsDTO; execution?: ExecutionDTO; evidenceEvent?: TraceEventDTO; activityExpanded: Set<string>;
 }
 
 const KIND_LABELS: Record<TraceKind, string> = {
@@ -40,44 +43,6 @@ const STATUS_LABELS: Record<TraceEventDTO["status"], string> = {
 const DETAIL_LIMIT = 4;
 const TEXT_LIMIT = 50000;
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-function action(label: string, handler: () => void, className = "at-button"): HTMLButtonElement {
-  const node = element("button", className, label);
-  node.type = "button";
-  node.addEventListener("click", handler);
-  return node;
-}
-/** 中性线性图标；颜色、大小和按钮交互沿用宿主样式。 */
-function icon(name: string): SVGSVGElement {
-  const paths: Record<string, string> = {
-    search: "M21 21l-4.5-4.5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z",
-    clock: "M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-    tokens: "M4 6c0-4 16-4 16 0s-16 4-16 0Zm0 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
-    context: "M21 12a9 9 0 1 1-9-9M12 3v9h9",
-    columns: "M8 4v16M16 4v16M4 4h16v16H4Z",
-    list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
-    lanes: "M3 6h9M8 12h13M3 18h13",
-    fold: "M5 4l7 6 7-6M5 20l7-6 7 6",
-    pause: "M8 5v14M16 5v14",
-    play: "m8 5 11 7-11 7Z",
-    latest: "M12 4v13m-5-5 5 5 5-5M5 21h14",
-    close: "m6 6 12 12M6 18 18 6",
-    copy: "M9 4h11v13H9ZM4 8v13h11",
-    "chevron-left": "m15 5-7 7 7 7", "chevron-right": "m9 5 7 7-7 7", "chevron-down": "m5 9 7 7 7-7",
-  };
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.7"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true"); svg.classList.add("at-icon");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", paths[name] || paths.list!); svg.append(path); return svg;
-}
-function clock(value: string | number, seconds = true): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "时间未记录" : date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hour12: false });
-}
 function stringify(value: unknown): string {
   if (typeof value === "string") return value;
   try { return JSON.stringify(value, null, 2) ?? String(value); } catch { return "此记录无法序列化。"; }
@@ -112,7 +77,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const identity = element("div", "at-identity");
   const title = element("h1", "at-title", "执行轨迹");
   const chatTitle = element("span", "at-chat-title", "正在绑定当前聊天…");
-  identity.append(title, chatTitle);
+  const logo = element("img", "at-brand-mark"); logo.src = "data:image/svg+xml," + encodeURIComponent(logoSvg); logo.alt = ""; logo.width = logo.height = 23;
+  identity.append(logo, title, chatTitle);
   const controls = element("div", "at-controls");
   const followButton = action("暂停刷新", toggleFollow, "at-button at-follow");
   const latestButton = action("回到最新", goLatest, "at-button at-latest");
@@ -140,6 +106,14 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   }
   const viewButton = action("参与者", () => { const state = current(); if (state) { state.view = state.view === "parallel" ? "ledger" : "parallel"; renderContent(); } }, "at-toolbar-button at-view-button");
   viewButton.prepend(icon("lanes"));
+  const navigation = element("nav", "at-view-nav"); navigation.setAttribute("aria-label", "执行信息视图");
+  const viewButtons = new Map<ReadingState["view"], HTMLButtonElement>();
+  for (const [value, label, shape] of [["tasks", "过程", "list"], ["ledger", "轨迹", "clock"], ["files", "文件", "file"], ["issues", "异常", "alert"]] as const) {
+    const button = action(label, () => { const state = current(); if (!state) return; state.view = value; state.range = undefined; state.follow = true; state.scrollTop = 0; renderContent(); }, "at-toolbar-button at-view-tab");
+    button.prepend(icon(shape)); viewButtons.set(value, button); navigation.append(button);
+  }
+  navigation.append(viewButton);
+  const currentHost = element("div", "at-current-host");
   const foldButton = action("折叠回合", () => {
     const state = current(); if (!state) return;
     const turns = groupTurns(state.events);
@@ -162,7 +136,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const option = element("option", "", label); option.value = value; filter.append(option);
   }
   filter.addEventListener("change", () => { const state = current(); if (state) { state.filter = filter.value as KindFilter; state.follow = false; state.scrollTop = 0; renderContent(); } });
-  toolbar.append(layouts, viewButton, foldButton, searchWrap, filter);
+  toolbar.append(layouts, foldButton, searchWrap, filter);
   const overview = element("section", "at-overview"); overview.setAttribute("aria-label", "输入、模型、工具轨迹概览");
   overview.tabIndex = 0;
   overview.addEventListener("pointerdown", startRange);
@@ -193,7 +167,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     node.append(summary, body); metricsPanel.append(node); return { node, summary, body };
   });
   const [sessionStats, tokenStats, contextStats] = cards;
-  shell.append(header, source, toolbar, overview, banner, status, workspace, metricsPanel, footer);
+  shell.append(header, source, currentHost, navigation, toolbar, overview, banner, status, workspace, metricsPanel, footer);
   root.replaceChildren(shell);
 
   function current(): ReadingState | undefined { return states.get(activeId); }
@@ -225,6 +199,15 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     followButton.setAttribute("aria-pressed", String(state ? !state.paused : false));
     followButton.disabled = latestButton.disabled = search.disabled = filter.disabled = !state;
     viewButton.setAttribute("aria-pressed", String(state?.view === "parallel"));
+    for (const [view, button] of viewButtons) button.setAttribute("aria-pressed", String(state?.view === view));
+    const traceView = state?.view === "ledger" || state?.view === "parallel";
+    toolbar.hidden = overview.hidden = !traceView;
+    searchWrap.hidden = filter.hidden = !traceView; foldButton.hidden = state?.view !== "ledger";
+    const age = currentHost.querySelector<HTMLElement>(".at-current-age");
+    if (age?.dataset.timestamp) {
+      const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(age.dataset.timestamp)) / 1000));
+      age.textContent = `最后有效记录 ${clock(age.dataset.timestamp)} · ${Number.isFinite(seconds) ? seconds < 60 ? seconds + "秒前" : Math.floor(seconds / 60) + "分钟前" : "时间未记录"}`;
+    }
     for (const [layout, button] of layoutButtons) button.setAttribute("aria-pressed", String(state?.layout === layout));
     const visible = state ? filterEvents(state.events, state.query, state.filter).length : 0;
     statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "每秒检查，固定阅读位置"), element("span", "", state ? `${visible} / ${state.total} 条` : "尚未载入记录"));
@@ -286,7 +269,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!sessions.some(session => session.id === id)) sessions.push(session);
     let state = states.get(id);
     if (!state) {
-      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), layout: "time", tab: "overview", query: "", filter: "all", view: "ledger", follow: true, paused: false, scrollTop: 0, loaded: false };
+      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), layout: "time", tab: "overview", query: "", filter: "all", view: "tasks", activityExpanded: new Set(), follow: true, paused: false, scrollTop: 0, loaded: false };
       states.set(id, state);
     } else { states.delete(id); states.set(id, state); }
     // 阅读状态与详情都使用有界缓存，避免打开大量历史聊天后常驻增长。
@@ -308,7 +291,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     timelinePending.add(token);
     updateChrome();
     try {
-      const data = await client.readTimeline(id, edge === "older" ? state.nextBefore : undefined, edge === "older" ? 80 : 100);
+      const data = await client.readTimeline(id, edge === "older" ? state.nextBefore : undefined, edge === "older" ? 80 : 100, state.revision);
       if (disposed || token !== epoch || document.hidden || overviewDrag) return;
       if (data.session.id !== id) throw new Error("返回记录与当前聊天不匹配，已停止展示。");
       const transition = reconcileTimelineWindow(state, data, edge);
@@ -326,7 +309,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         state.collapsed.clear();
         state.selectedId = undefined;
         state.range = undefined;
-        state.metrics = undefined;
+        state.metrics = undefined; state.execution = undefined; state.evidenceEvent = undefined; state.activityExpanded.clear();
         state.scrollTop = 0;
         invalidateSessionDetails(id);
         renderContent();
@@ -353,6 +336,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       state.generation = data.generation;
       state.session = data.session;
       state.metrics = data.metrics;
+      if (data.execution) state.execution = data.execution;
       state.total = data.total;
       state.observedAt = Date.now();
       clearError();
@@ -508,6 +492,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   function renderOverview(): void {
     const state = current(); overview.replaceChildren();
+    if (overview.hidden) return;
     if (!state?.loaded || !state.events.length) { overview.append(element("p", "at-overview-empty", "记录载入后显示输入、模型与工具的轨迹概览")); return; }
     const items = overviewItems(state.events, state.layout);
     const plot = element("div", "at-overview-plot");
@@ -538,8 +523,9 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   function renderContent(prepend = false): void {
     const state = current();
     const oldTop = viewport.scrollTop, oldHeight = viewport.scrollHeight;
+    const focusedEvidence = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-evidence-id]")?.dataset.evidenceId : undefined;
     const focusedId = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-event-id]")?.dataset.eventId : undefined;
-    updateChrome(); renderOverview(); content.replaceChildren();
+    updateChrome(); renderOverview(); currentHost.replaceChildren(renderCurrent(state?.execution, selectEvidence)); content.replaceChildren();
     if (!state) { content.append(empty("尚未绑定当前聊天", "请从 Codex 当前聊天的执行轨迹入口打开面板。")); renderInspector(); return; }
     if (!state.loaded) { content.append(empty("正在读取执行记录", "仅读取这条聊天在本机保存的记录。")); renderInspector(); return; }
     if (state.diagnostics.length) {
@@ -552,9 +538,12 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       button.disabled = timelinePending.has(epoch); earlier.append(button);
     } else earlier.append(element("span", "", state.diagnostics.some(note => /3000|retention|Older events/.test(note)) ? "已到保留窗口的开始" : "已到已记录的开始"));
     if (state.total > state.events.length) earlier.append(element("span", "", `显示 ${state.events.length} 条，界面窗口上限 ${MAX_VISIBLE_EVENTS} 条`));
-    content.append(earlier);
+    if (state.view === "ledger" || state.view === "parallel") content.append(earlier);
     const events = filterEvents(state.events, state.query, state.filter);
-    if (!events.length) content.append(empty(state.events.length ? "没有匹配的记录" : "尚无可显示记录", state.events.length ? "搜索仅覆盖已加载窗口，可调整筛选或加载更早记录。" : "在跟随状态下，新写入的记录会自动出现。"));
+    if (state.view === "tasks") content.append(renderTasks(state.execution, selectEvidence, state.activityExpanded));
+    else if (state.view === "files") content.append(renderFiles(state.execution, selectEvidence, state.activityExpanded));
+    else if (state.view === "issues") content.append(renderIssues(state.execution, selectEvidence));
+    else if (!events.length) content.append(empty(state.events.length ? "没有匹配的记录" : "尚无可显示记录", state.events.length ? "搜索仅覆盖已加载窗口，可调整筛选或加载更早记录。" : "在跟随状态下，新写入的记录会自动出现。"));
     else if (state.view === "parallel") content.append(renderParallel(events));
     else {
       const ledger = element("div", "at-ledger");
@@ -570,12 +559,23 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
     renderInspector();
     paintRange();
-    if (state.follow) moveScroll(viewport.scrollHeight);
+    if (state.follow) moveScroll(state.view === "files" || state.view === "issues" ? 0 : viewport.scrollHeight);
     else moveScroll(prepend ? oldTop + viewport.scrollHeight - oldHeight : state.scrollTop);
     if (focusedId) [...content.querySelectorAll<HTMLButtonElement>(".at-event-trigger")].find(node => node.dataset.eventId === focusedId)?.focus({ preventScroll: true });
+    if (focusedEvidence) [...root.querySelectorAll<HTMLElement>("[data-evidence-id]")].find(node => node.dataset.evidenceId === focusedEvidence)?.focus({ preventScroll: true });
     ensureDetails();
   }
 
+  function selectEvidence(eventId: string): void {
+    const state = current(), evidence = state?.execution?.evidence[eventId];
+    if (!state || !evidence) return;
+    const existing = state.events.find(event => event.id === eventId);
+    if (!existing) state.evidenceEvent = { ...evidence, actor: "", rawRefs: [] };
+    selectEvent(existing ?? state.evidenceEvent!);
+  }
+  function selectedEvent(state: ReadingState, id: string): TraceEventDTO | undefined {
+    return state.events.find(event => event.id === id) ?? (state.evidenceEvent?.id === id ? state.evidenceEvent : undefined);
+  }
   function empty(heading: string, description: string): HTMLElement {
     const node = element("div", "at-empty"); node.append(element("h2", "", heading), element("p", "", description)); return node;
   }
@@ -592,7 +592,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (event.truncated) row.append(element("span", "at-truncated", "截断"));
     const state = element("span", `at-event-status at-status-${event.status}`, STATUS_LABELS[event.status]);
     row.append(state); const stamp = element("time", "at-event-time", clock(event.timestamp)); stamp.title = event.timestamp; row.append(stamp);
-    row.title = `${KIND_LABELS[event.kind]} · ${event.title}\n${event.preview}`;
+    row.title = `${event.kind === "user" && event.inputNumber && event.inputNumber > 1 ? "补充消息 " + (event.inputNumber - 1) + " · " : ""}${KIND_LABELS[event.kind]} · ${event.title}\n${event.preview}`;
     return row;
   }
 
@@ -609,14 +609,14 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   // 检查器只读选中事件的 DTO；原始页是有界投影，缺结果/Schema 时不以摘要冒充。
   function renderInspector(): void {
-    const state = current(); const event = state?.events.find(item => item.id === state.selectedId);
+    const state = current(); const event = state?.selectedId ? selectedEvent(state, state.selectedId) : undefined;
     const hasRange = Boolean(state?.range?.ids.length);
     inspector.hidden = !event && !hasRange; workspace.classList.toggle("has-inspector", Boolean(event) || hasRange);
     inspector.replaceChildren();
     if (state && !event && hasRange) { renderRangeInspector(state); return; }
     if (!state || !event) return;
     const heading = element("header", "at-inspector-header");
-    heading.append(element("span", `at-kind at-kind-${event.kind}`, KIND_LABELS[event.kind]), element("strong", "at-inspector-title", event.toolName || event.title));
+    heading.append(element("span", `at-kind at-kind-${event.kind}`, event.kind === "user" && event.inputNumber && event.inputNumber > 1 ? `补充 ${event.inputNumber - 1}` : KIND_LABELS[event.kind]), element("strong", "at-inspector-title", event.toolName || event.title));
     const close = action("", closeInspector, "at-icon-button"); close.append(icon("close")); close.title = "关闭详情"; close.setAttribute("aria-label", "关闭详情"); heading.append(close); inspector.append(heading);
     const tabs = element("div", "at-inspector-tabs"); tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "记录详情分类");
     const options = event.kind === "tool" ? [["overview", "概述"], ["input", "参数"], ["output", "结果"], ["schema", "Schema"], ["raw", "原始"], ["timing", "计时"]] : [["overview", "概述"], ["output", "内容"], ["raw", "原始"], ["source", "来源"], ["timing", "计时"]];
@@ -730,11 +730,11 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     void client.readDetail(id, eventId).then(detail => {
       if (disposed || token !== epoch || generation !== state.generation || state.selectedId !== eventId) return;
       // 明确子任务的事件可显示在父轨迹中；事件ID必须与选中项完全一致。
-      const expected = state.events.find(item => item.id === eventId);
+      const expected = selectedEvent(state, eventId);
       if (detail.event.id !== eventId || detail.event.sessionId !== expected?.sessionId) throw new Error("详情与所选事件不匹配。");
       details.delete(cacheKey); details.set(cacheKey, detail); detailVersions.set(cacheKey, version);
       // 迟到但同源的详情可以先显示；不覆盖比它更新的列表状态，随后补读最新详情。
-      if (version === state.detailVersion) state.events = state.events.map(event => event.id === eventId ? detail.event : event);
+      if (version === state.detailVersion) { state.events = state.events.map(event => event.id === eventId ? detail.event : event); if (state.evidenceEvent?.id === eventId) state.evidenceEvent = detail.event; }
       while (details.size > DETAIL_LIMIT) { const oldest = details.keys().next().value!; details.delete(oldest); detailVersions.delete(oldest); }
     }).catch(error => {
       if (!disposed && token === epoch && version === state.detailVersion && state.selectedId === eventId) {

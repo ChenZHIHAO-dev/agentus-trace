@@ -32,11 +32,44 @@ export interface TraceMetricsDTO {
   totalSource?: "request" | "snapshot"; lastRequestSource?: "request" | "snapshot";
   contextTokens?: number; contextWindow?: number; observedAt?: string; lastCompletedTurn?: TurnTimingDTO;
 }
+/** 操作分类来自工具参数/保存计划；不分析JS编排中的静态工具声明。 */
+export type OperationKind = "read" | "search" | "edit" | "verify" | "delegate" | "wait" | "plan" | "command" | "orchestration" | "other";
+export interface ArtifactFact {
+  key: string; path: string; action: "read" | "edit" | "create" | "delete";
+  origin: "patch" | "tool-argument" | "command-argument";
+}
+export interface PlanStep { step: string; status: "pending" | "in_progress" | "completed"; }
+export interface RuntimeHandle { kind: "cell" | "terminal" | "agent"; id: string; }
+export interface OperationFact {
+  kind: OperationKind; label: string; command?: string; cwd?: string; artifacts: ArtifactFact[];
+  plan?: PlanStep[]; signature?: string; relatedKey?: string;
+  handle?: RuntimeHandle; waitFor?: RuntimeHandle; invocationRecorded?: boolean;
+}
+export interface ExecutionEvidence {
+  id: string; sessionId: string; turnId: string; title: string; preview: string; kind: TraceKind; status: TraceStatus;
+  timestamp: string; turnNumber?: number; stepNumber?: number; inputNumber?: number; plan?: PlanStep[];
+}
+export interface ExecutionStage { id: string; kind: OperationKind | "message"; label: string; eventIds: string[]; total: number; failed: number; waiting: number; }
+export interface ExecutionSegment { id: string; turnId: string; turnNumber?: number; inputId?: string; inputNumber?: number; planId?: string; stages: ExecutionStage[]; omittedStages: number; }
+export interface ExecutionFile {
+  key: string; path: string; touches: Array<{ eventId: string; action: ArtifactFact["action"]; origin: ArtifactFact["origin"] }>;
+  total: number; validations: Array<{ eventId: string; relation: "explicit-target" | "same-turn" }>;
+}
+export interface ExecutionIssue { id: string; failureId: string; followUpId?: string; relation?: "same-command" | "related-target" | "runtime"; }
+/** 最近保留事件的可解释投影，和全来源Token/回合累计统计分开。引用只提供导航，不冒充因果。 */
+export interface ExecutionDTO {
+  retainedEvents: number;
+  current: { state: "waiting" | "recorded" | "ended" | "unavailable"; turnNumber?: number; activeIds: string[]; lastEventId?: string; inputId?: string; planId?: string; omittedActive: number; };
+  segments: ExecutionSegment[]; files: ExecutionFile[]; issues: ExecutionIssue[];
+  evidence: Record<string, ExecutionEvidence>;
+  omitted: { segments: number; files: number; issues: number };
+}
 export interface TraceEventDTO {
   id: string; sessionId: string; turnId: string; kind: TraceKind; title: string;
   /** 按完整来源中的已记录回合首次出现编号；工具步骤按同回合的明确callId编号。 */
-  turnNumber?: number; stepNumber?: number;
-  preview: string; timestamp: string; endTime?: string; durationMs?: number;
+  turnNumber?: number; stepNumber?: number; inputNumber?: number;
+  boundary?: "start" | "complete" | "cancelled" | "failed"; operation?: OperationFact;
+  preview: string; timestamp: string; lastRecordedAt?: string; endTime?: string; durationMs?: number;
   status: TraceStatus; actor: string; toolName?: string; callId?: string;
   childSessionIds?: string[]; truncated?: boolean; rawRefs: RawReference[];
   /** 仅携带记录中实际存在的字段；model是已保存上下文，不推断请求内容。 */
@@ -51,14 +84,14 @@ export interface TraceDetailDTO {
 /** revision 随内容更新，generation 随换源变化；nextBefore 是当前保留窗口的页游标。 */
 export interface TimelineDTO {
   session: SessionSummary; events: TraceEventDTO[]; total: number;
-  hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[]; metrics?: TraceMetricsDTO;
+  hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[]; metrics?: TraceMetricsDTO; execution?: ExecutionDTO;
 }
 export interface BootstrapDTO { session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
 /** UI 只通过此接口读数；原生 MCP 和手动 HTTP 预览各自实现，均不经模型刷新。 */
 export interface TraceClient {
   bootstrap(): Promise<BootstrapDTO>;
   listSessions(): Promise<SessionSummary[]>;
-  readTimeline(sessionId: string, before?: number, limit?: number): Promise<TimelineDTO>;
+  readTimeline(sessionId: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO>;
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO>;
   /** 取消可见面板的刷新，不影响 Codex 本身执行。 */
   dispose(): void;
