@@ -2,14 +2,19 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
-## 未发布 / Unreleased
+## 0.1.5
 
-- 快速入手完整列出源码构建、Release插件包、智能体协助三种路径，附中英文可复制安装指令及统一桌面打开步骤。
-- 文档：README集中展示功能、预构建插件安装和日常使用，详细版本变化统一保留在本文件。
-- 说明源码下载、npm依赖、构建、插件安装与验证各步骤的职责；区分Release附件与Source code源码包。
-- 修正安装后目录保留说明：当前运行缓存可独立启动，但市场仍依赖下载目录，尚不支持安装后删除整个解压/源码目录。
+- 顶部改为紧凑横排：来源与完整ID移入页头展开框，当前状态变为单行执行栏；输入详情按需展开，导航/搜索优先同排，底部统计合并，改善笔记本高度下的阅读空间。来源与状态展开支持键盘和Esc，明暗主题、窄屏与框选保持可用。
+- 安装统一为node scripts/install.mjs：源码自动下载锁定依赖并构建，预构建包直接安装；随后自动验证实际MCP副本。
+- Windows直接使用Node运行npm入口，避免npm.ps1策略限制和cmd字符串拼接；按脚本位置定位仓库，避免在父目录构建导致缺锁文件。
+- Codex检测支持PATH原生exe、npm shim入口、常规Windows用户安装及Store当前用户登记，不要求照抄WindowsApps版本或修改PATH；自定义CLI可用--codex指定。
+- 兼容旧CLI同名市场换源：仅迁移本插件的标准单插件市场，通过官方移除/注册命令保留运行缓存；含其他插件的同名市场不自动移除。
+- 正式市场源迁到CODEX_HOME/agentus-trace/marketplace，由官方CLI注册并管理运行缓存。成功安装后下载目录可删除；旧0.1.4须重新安装迁移后再清理来源。
+- 新增带编号/emoji和文字的阶段提示、实际安装路径；仅验证通过才报告“安装并验证成功”。失败报告当前阶段和原因、返回非零退出码，不再抛出未捕获的缺文件堆栈。
+- README聚焦功能与三种快速入手方式，智能体指令同步为单命令；Windows环境问题放到命中时阅读的排查表。
+- 新增安装器回归：路径/Store/shim、无CLI/无缓存、仅准备、独立预构建安装及移开下载目录后的市场/真实MCP验证。没有新增运行依赖、常驻安装服务或桌面注入。
 
-English: streamline onboarding and clarify the source/build/install lifecycle and current local-marketplace dependency. No installer or runtime change.
+English: one-command source/prebuilt installation with automatic verification, Windows CLI discovery, persistent marketplace source and clear success/failure stages. PowerShell policy and system PATH remain unchanged.
 
 ## 0.1.4
 

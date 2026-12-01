@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const info = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const folder = path.join(root, ".scratch", "releases"); await mkdir(folder, { recursive: true });
 const name = `agentus-trace-${info.version}`;
-const files = [...PUBLIC_FILES, "package.json", ".mcp.json", ".codex-plugin/plugin.json", "scripts/install.mjs", "scripts/distribution.mjs", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/THIRD_PARTY_LICENSES.txt"];
+const files = [...PUBLIC_FILES, "package.json", ".mcp.json", ".codex-plugin/plugin.json", "scripts/install.mjs", "scripts/install-support.mjs", "scripts/distribution.mjs", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/THIRD_PARTY_LICENSES.txt"];
 for (const file of files) await readFile(path.join(root, file));
 // Python标准库只用于开发期生成ZIP；插件运行和安装仍仅依赖Node与Codex CLI。
 const code = `import json,sys,zipfile

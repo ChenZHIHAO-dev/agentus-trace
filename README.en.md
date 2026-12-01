@@ -24,82 +24,83 @@ A local, read-only desktop plugin. Open “执行轨迹” in the Codex chat's r
 
 ## Quick start
 
-Prepare ChatGPT/Codex desktop with local MCP Apps conversation views, **Node.js 24+**, and the **Codex CLI**. Check them in a terminal:
+The simplified installer below requires **0.1.5+**, **Node.js 24+**, and ChatGPT/Codex desktop supporting local MCP Apps conversation views. It checks the Codex CLI automatically. Windows checks PATH, the regular desktop install location and the current user's Store registration; macOS requires the CLI on PATH.
 
-~~~sh
-node --version
-codex --version
-~~~
-
-Keep Node installed after setup. The CLI registers and manages the plugin. Source builds also require npm; the clone command below requires Git, or you can download and extract a source ZIP.
-
-**Choose one of the three methods below; do not install all three.**
+**Choose one method.** Default installation needs no manual npm commands or PowerShell execution-policy changes.
 
 | Method | Who it is for | Steps |
 | --- | --- | --- |
-| [1. Build from source](#method-1-build-and-install-from-source) | Reading, modifying or building the source yourself | Download → dependencies → build → install plugin → verify |
-| [2. Release plugin archive](#method-2-install-a-release-plugin-archive) | Direct use, recommended | Download prebuilt ZIP → extract → install → verify, no npm build |
-| [3. Agent-assisted installation](#method-3-ask-a-coding-agent-to-install) | Delegating setup to an AI | Give an agent with local terminal access the prompt below to perform method 1 or 2 |
+| [1. Build from source](#method-1-build-and-install-from-source) | Reading, modifying or building the source | Clone, then one installer command handles dependencies, build, installation and verification |
+| [2. Release plugin archive](#method-2-install-a-release-plugin-archive) | Direct use, recommended | Extract and run one installer command; no source build |
+| [3. Agent-assisted installation](#method-3-ask-a-coding-agent-to-install) | Delegating setup to AI | Copy the prompt below to an agent with local terminal access |
 
 ### Method 1: Build and install from source
 
-Open a terminal in the parent folder where you intend to keep the source, then run:
+Run in the parent folder where you want the source:
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
-cd agentus-trace
-npm ci --ignore-scripts
-npm run build
-npm run plugin:install
-npm run plugin:verify
+node ./agentus-trace/scripts/install.mjs
 ~~~
 
-npm ci downloads development dependencies, build generates dist, **plugin:install registers and installs the plugin**, and plugin:verify checks the result. Continue only after each command succeeds; address a failure before running the next step.
+The second command points directly to the cloned script: no cd step is required, and installation does not depend on the terminal's working directory. It downloads locked dependencies, builds, registers, installs and verifies. A first source build needs network access and npm supplied with Node.
 
-If you already have the source, start with npm ci --ignore-scripts in the folder containing package.json, src and scripts. Do not clone again. GitHub's Code → Download ZIP and automatic Release `Source code (zip/tar.gz)` downloads use this source-build path.
-
-### Method 2: Install a Release plugin archive
-
-1. Open [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), choose a version and check whether it is a prerelease.
-2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.4.zip`. This is the prebuilt plugin asset. Use method 1 for `Source code` assets.
-3. Extract it into a folder you intend to keep. Open a terminal in the extracted folder containing scripts and dist, then run:
+If you already have the source, run this in the folder containing package.json, src and scripts:
 
 ~~~sh
 node scripts/install.mjs
-node dist/verify-plugin.mjs
 ~~~
 
-The first command registers and installs the plugin; the second checks it. This method needs no npm install, npm ci, build step or Python.
+GitHub's Code → Download ZIP and automatic Release `Source code` archives use this source-build path. [Manual build commands and code layout, Chinese](docs/DEVELOPMENT.md#源码到插件的安装流程) are available for development.
+
+### Method 2: Install a Release plugin archive
+
+1. Choose a version under [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), noting whether it is a prerelease.
+2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.5.zip`. It is prebuilt; use method 1 for `Source code` assets.
+3. Extract it, open a terminal in the folder containing scripts and dist, and run:
+
+~~~sh
+node scripts/install.mjs
+~~~
+
+Registration, installation and verification run automatically. No npm build or Python is needed.
 
 ### Method 3: Ask a coding agent to install
 
-Copy the complete prompt below to Codex or another coding agent with local terminal, file and download access. A text-only chat cannot perform installation on your computer.
+Copy this prompt to Codex or another coding agent with local terminal, file and download access:
 
 ~~~text
-Please install Agentus Trace on this computer. Repository:
+Please install Agentus Trace on this computer:
 https://github.com/ChenZHIHAO-dev/agentus-trace
 
-Read the current README quick start first. Check the OS, Node.js 24+ and Codex CLI; identify missing dependencies and how to resolve them.
-Choose a writable folder under my user account that I can keep, and report its path. Prefer the prebuilt agentus-trace-<version>.zip from Releases. Report the selected version and whether it is a prerelease; do not mistake Source code assets for a prebuilt plugin. Verify the downloaded archive against its SHA256 file when provided.
-For a prebuilt archive, extract it and run node scripts/install.mjs followed by node dist/verify-plugin.mjs in the folder containing scripts and dist.
-If no usable prebuilt archive exists, clone the source and run npm ci --ignore-scripts, npm run build, npm run plugin:install and npm run plugin:verify in the repository root. Continue only after each step succeeds; report the failed step and cause if it does not.
-The current installer still depends on .local/install-marketplace under the download folder. Keep the extracted/source folder and the Node runtime.
-Do not quit desktop or stop running Agents automatically. Finish by reporting the version, folder to keep, installed plugin cache path, verification result and the desktop entry for Execution Trace. Distinguish independent protocol verification from a confirmed native desktop launch.
+Read the current README and check Node.js 24+. Prefer the prebuilt agentus-trace-<version>.zip from Releases, report the version and prerelease status, and verify its SHA256 when supplied. Do not confuse Source code assets with prebuilt archives.
+For 0.1.5+, extract and run node scripts/install.mjs. The installer detects the Codex CLI, installs and verifies. If no usable prebuilt archive exists, clone the source and run node ./agentus-trace/scripts/install.mjs; the installer handles dependencies and the build.
+Use the installer's default fixed user directory. Manual system PATH or PowerShell policy changes are unnecessary. Report the exact failed stage and cause if setup fails; preparation or registration alone is not overall success.
+After [安装并验证成功], report the version, persistent marketplace source, plugin cache and verification result. With 0.1.5+, installation is independent of the download folder; keep Node and the fixed install directories. Leave development-source retention to me.
+Do not quit desktop or stop running Agents automatically. Explain where to open Execution Trace in Codex, distinguishing protocol verification from a confirmed native desktop launch.
 ~~~
 
-### After installation: Open in Codex
+### Confirm success and open in Codex
 
-Both manual methods and agent-assisted setup install the same in-chat plugin. A message starting “已安装v…：实际配置启动成功” confirms that the independent check passed.
+The installer shows five stages: **🔎 environment → 📦 source build/prebuilt files → 📁 persistent source → 🔌 registration/install → 🧪 verification**, ending with:
 
-After first installation, let running tasks finish before fully quitting and reopening desktop. On Windows, wait for its main process to exit before relaunching. Open:
+~~~text
+✅ [安装并验证成功] Agentus Trace v…
+📍 固定安装源：…
+📍 插件运行副本：…
+~~~
+
+If it prints **❌ [安装未完成]**, address the reported stage and rerun. Separate verification is unnecessary after an installation failure. The prepare-only message means installation has not occurred. See [troubleshooting, Chinese](docs/USAGE.md#找不到入口或打开失败).
+
+After first installation, let running tasks finish before fully quitting and reopening desktop. On Windows, wait for the main process to exit. Open:
 
 **The intended Codex chat → new tab (+) in its right panel → ⋯ beside “打开” → “执行轨迹”.**
 
 ![Confirmed Windows native launch menu](docs/media/native-entry-menu.png)
 
-Wait for “已绑定当前聊天”. Pin the entry as a shortcut card for later use. Daily use needs no installation terminal, npm, demo or preview command.
+Wait for “已绑定当前聊天”. Daily use needs no installation terminal, npm, demo or preview command.
 
-**Keep the extracted/source folder with the current installer, especially .local/install-marketplace inside it.** Desktop runs a separate cached copy, but the local marketplace remains registered in the download folder. The ZIP itself may be deleted. See [file retention and troubleshooting, Chinese](docs/USAGE.md#安装后哪些文件要保留) and the [source-to-plugin directory workflow, Chinese](docs/DEVELOPMENT.md#源码到插件的安装流程).
+**With 0.1.5+, the download/extracted folder may be removed after successful installation.** The source is kept at CODEX_HOME/agentus-trace/marketplace (default ~/.codex/agentus-trace/marketplace); Codex manages the runtime cache. Keep those fixed directories and Node. Version 0.1.4 still depends on its original download folder: reinstall successfully with the newer installer before removing it. See [file retention, Chinese](docs/USAGE.md#安装后哪些文件要保留).
 
 ## Data and compatibility
 

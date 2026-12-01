@@ -5,7 +5,7 @@ body:
     id: version
     attributes:
       label: Agentus Trace 与桌面版本
-      placeholder: Agentus Trace 0.1.4; Windows desktop package ...
+      placeholder: Agentus Trace 0.1.5; Windows desktop package ...
     validations:
       required: true
   - type: dropdown

@@ -30,6 +30,12 @@
 
 服务只读取已有记录，打开/关闭轨迹页不会接管Agent任务。关闭后可从同一入口重新打开。切到另一聊天时，应在那条聊天内打开其轨迹实例；跨聊天自动恢复仍属于待单独验收项。
 
+## 紧凑布局与信息展开
+
+页头把聊天标题、绑定状态和刷新控制横排。点击“已绑定／手动预览”可展开来源说明和完整ID复制；平时不占单独一行。
+
+当前状态压缩为一条执行栏，保留回合和可点击操作。“详情”展开最近输入与记录时间，Esc收起。导航和时间/回合/记录、搜索、筛选优先共用一行；窄面板按组换行。底部统计也与只读说明共用紧凑栏，正文和工具详情各自滚动。
+
 ## 过程、文件与异常视图
 
 顶部当前卡片展示最近回合、未记录结束的调用、最近输入与有效记录。它依据日志状态，不凭一段时间没有消息判定Agent卡住。已记录的exec/wait句柄用于关联续读；回合明确结束后不再把旧调用挂成当前任务。
@@ -119,68 +125,40 @@
 
 ## 首次安装：选择下载方式
 
-Agentus Trace 发布的是**在 Codex 桌面聊天中使用的插件**。安装器执行一次注册和复制，日常由桌面启动插件服务，不需要另开 Agentus Trace 软件或保留终端窗口。
+0.1.5+ 源码和预构建包共用一个入口，自动安装并验证。Node.js 24+ 是运行依赖。安装器自动检查Codex CLI；Windows会检查PATH、常规桌面安装和当前用户Store登记。macOS需有PATH中的CLI。缺少时会明确提示；自定义CLI可用node scripts/install.mjs --codex "完整入口路径"指定。
 
-| 下载内容 | 用途 | 安装前需要构建吗 |
-| --- | --- | --- |
-| Release 附件 `agentus-trace-<版本>.zip` | 直接使用插件，包含 `dist`、安装器和说明 | 不需要 |
-| GitHub Code 下载、git clone、Release 的 `Source code` | 修改、阅读或自行构建源码，包含 `src`、测试和开发工具 | 需要 |
+| 下载内容 | 操作 |
+| --- | --- |
+| Release附件 `agentus-trace-<版本>.zip` | 解压后在含scripts/dist的目录运行node scripts/install.mjs |
+| 克隆源码 | git clone后运行node ./agentus-trace/scripts/install.mjs，不必先cd |
+| 已下载源码ZIP | 在含package.json/src/scripts的目录运行node scripts/install.mjs |
 
-### 推荐：预构建插件包
+源码方式自动调用npm的JS入口安装锁定依赖并构建，不经过npm.ps1，默认步骤不需要更改PowerShell执行策略。预构建包跳过构建，不需要npm或Python。安装器按脚本自身路径定位文件，不使用终端工作目录猜项目根。
 
-1. 安装 Node.js 24+，确认终端的 `codex --version` 可用。Node 是插件运行依赖，Codex CLI 用于安装与管理。
-2. 在 [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases) 下载 `agentus-trace-<版本>.zip`，例如 `agentus-trace-0.1.4.zip`。
-3. 解压到准备保留的目录，在含 `scripts`、`dist` 的那一层打开终端。
-4. 依次运行：
+完整命令及可复制智能体指令见[中文快速入手](../README.md#快速入手)和[English quick start](../README.en.md#quick-start)。
 
-~~~sh
-node scripts/install.mjs
-node dist/verify-plugin.mjs
-~~~
+### 怎样确认成功
 
-安装器把公开运行文件准备到 `.local/install-marketplace`，用 Codex CLI 注册市场并安装到独立缓存。验证器检查安装副本的启动、版本、聊天入口和 UI 资源。预构建包不需要 npm 或 Python 开发依赖。
+五个阶段都有编号和文字：🔎检查环境、📦准备运行文件、📁准备固定源、🔌安装、🧪验证。最终只有验证通过才出现 **✅ [安装并验证成功]**，并列出版本、固定安装源和实际运行副本路径。独立验证不能替代真实桌面入口确认。
 
-看到“已安装v…：实际配置启动成功”表示独立验证通过。待其他任务完成后完整退出并重新打开桌面，再按本页第一节打开轨迹。原生入口仍需在实际桌面中确认。
+**❌ [安装未完成]**会报告停在哪一阶段及原因，并返回非零退出码；修正后重跑安装命令。安装失败后不需要继续运行验证器；单独验证时若缓存缺失，会提示先安装。`--prepare-only`只写本地准备目录，不注册、不验证，也不显示整体安装成功。
 
-### 可选：从源码构建安装
-
-~~~sh
-git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
-cd agentus-trace
-npm ci --ignore-scripts
-npm run build
-npm run plugin:install
-npm run plugin:verify
-~~~
-
-- `npm ci` 下载开发和构建依赖到 `node_modules`。
-- `npm run build` 从 `src` 生成 `dist` 中的运行文件。
-- **`npm run plugin:install` 才注册并安装插件。**
-- `npm run plugin:verify` 检查安装结果，不代替安装，也不启动独立软件。
-
-各阶段的文件树和运行关系见[开发说明](DEVELOPMENT.md#源码到插件的安装流程)。
-
-### 可选：让智能体协助安装
-
-在[中文README的智能体安装方式](../README.md#方法三让智能体协助安装)中复制完整指令，交给有本机终端、文件和下载权限的编程智能体。英文指令见[English README](../README.en.md#method-3-ask-a-coding-agent-to-install)。这种方式代为完成预构建或源码安装，安装结果仍是同一个桌面插件。
-
-指令要求先检查环境、选择长期保留的目录、运行安装与验证，最后报告版本、安装源/缓存路径及实际验证范围。已有任务继续运行，桌面重开由用户安排。
+待其他任务完成后完整退出并打开桌面，按本页第一节打开轨迹；安装器不会替你重启应用或停止Agent。
 
 ## 安装后哪些文件要保留
 
-**当前安装方式请保留解压目录或源码目录，尤其是里面的 `.local/install-marketplace`。** 安装副本虽然能独立运行，但 Codex 仍记录着本地市场的来源路径；删除整个下载目录会破坏该来源。
+0.1.5+默认把安装源放在 **CODEX_HOME/agentus-trace/marketplace**，未设置CODEX_HOME时为~/.codex/agentus-trace/marketplace。这个固定位置由安装器准备，运行缓存由Codex CLI管理。无需保留下载路径作为市场来源。
 
-| 内容 | 是否保留 | 原因 |
-| --- | --- | --- |
-| 原 ZIP 压缩文件 | 可删除 | 解压和安装后不引用压缩文件 |
-| 当前注册的解压/源码目录 | 保留 | 包含本地市场，供插件列表、安装和后续管理使用 |
-| Codex 的插件缓存 | 保留，由 Codex 管理 | 日常实际运行的插件副本 |
-| Node.js 运行环境 | 保留 | 安装副本通过安装时的 Node 路径启动 |
-| `node_modules` 开发依赖 | 日常运行不依赖 | 再次源码构建或测试前运行 npm ci 恢复即可 |
+| 内容 | 安装成功后 |
+| --- | --- |
+| 下载ZIP、解压目录、仅为安装下载的源码 | 可以删除；开发仓库按自己的需要保留 |
+| 固定安装源与Codex插件缓存 | 保留，分别用于市场管理与运行 |
+| Node.js | 保留；MCP副本使用安装时的Node路径 |
+| node_modules | 仅用于源码构建/测试，日常运行不依赖 |
 
-隔离验证中，移开原下载目录后，缓存副本的独立协议启动仍通过，但 `codex plugin list --marketplace agentus-local --json` 因找不到市场清单而失败。因此“缓存能运行”不能等同于“整个下载目录可以删除”。本验证使用独立 CODEX_HOME，不改用户真实配置。
+**旧版0.1.4仍依赖原目录中的.local/install-marketplace。** 请用0.1.5+安装器重新安装成功，确认输出新的固定来源后，再删除旧下载目录。不要直接删除Codex整个用户目录。
 
-安装源迁入固定用户目录后，才适合承诺安装验证后可删除整个下载目录；这项便利化尚未包含在当前安装器里。
+安装后的额外独立检查可运行node dist/verify-plugin.mjs；删除下载目录后，可用安装器所列缓存目录中的dist/verify-plugin.mjs执行相同检查。无需日常反复执行。
 
 ## 找不到入口或打开失败
 
@@ -189,14 +167,22 @@ npm run plugin:verify
 | 聊天标题旁的⋯没有执行轨迹 | 改看右侧新建标签页中“打开”右侧的⋯ |
 | 新标签页首页没有执行轨迹卡片 | 在“打开”右侧⋯菜单找“执行轨迹”，并按需用图钉管理快捷入口 |
 | 只在插件管理中找到Agentus Trace | 插件管理用于确认安装/启用；返回目标聊天，按本页第一节打开会话视图 |
-| 正确菜单仍没有执行轨迹 | 确认插件启用，在插件解压目录运行node dist/verify-plugin.mjs；源码安装也可用npm run plugin:verify；再检查实际桌面入口 |
+| 正确菜单仍没有执行轨迹 | 确认插件启用，运行安装命令自动验证；再检查实际桌面入口 |
 | 同版本重装提示缓存备份失败/拒绝访问 | 桌面可能占用该缓存；待运行任务结束后完整退出桌面再安装，不必停止其他Agent来强行覆盖 |
-| 验证报安装文件不存在/版本不一致 | 预构建包重新运行安装器再验证；源码方式先build再install；桌面重新加载留待运行任务结束后处理 |
+| 验证报未找到完整安装副本 | 安装未成功或版本不匹配；先运行node scripts/install.mjs，成功后再打开桌面入口 |
 | 打开后说宿主未提供聊天ID | 保留错误文字和桌面版本；这是原生绑定问题，不用选一个“最近聊天”顶替 |
 | 找不到记录/metadata身份不匹配 | 核对CODEX_HOME和ID；不修改原始日志，部分继承/fork格式尚未支持 |
 | 看到固定示例而非自己的聊天 | 当前是demo；从原生执行轨迹入口打开，或改用手动真实预览 |
 | 重开弹出Connection for host ID local not found | 先看下面的Windows重开排查；该签名来自桌面主进程，须结合退出/重开顺序判断 |
 | 第一次桌面启动失败、再次启动成功，错误不同 | 记录时间/完整错误文字和桌面版本，再区分应用级启动错误与插件服务错误 |
+
+### Windows安装常见情况（遇到时查看）
+
+| 现象 | 判断与处理 |
+| --- | --- |
+| npm.ps1被执行策略拦截 | 属于PowerShell对ps1脚本的限制。新版默认只运行node安装器；需要手动开发命令时可用npm.cmd，无需修改全局策略 |
+| npm ci提示缺package-lock.json | 先确认在仓库根；不要在git clone的父目录运行npm ci，也不要为此随意重建锁文件。新版直接运行克隆目录内的安装器即可 |
+| 已装桌面但codex不在PATH | 新版Windows安装器自动发现桌面CLI；只有自定义/受管环境检测失败时才使用--codex指定入口，勿照抄他人的WindowsApps版本路径 |
 
 独立诊断命令：
 
@@ -244,17 +230,11 @@ npm run preview -- --home "/path/to/.codex" --session <聊天ID> --port 0
 
 ## 更新与读取范围
 
-预构建包更新：下载新版本插件ZIP，解压后运行node scripts/install.mjs及node dist/verify-plugin.mjs。安装器会重新注册此次使用的本地市场目录；保留最新注册的目录。源码更新：在保留的Git仓库中运行：
+预构建包：下载新插件ZIP、解压、运行node scripts/install.mjs。源码：在Git仓库git pull --ff-only后运行node scripts/install.mjs，自动更新依赖/构建/安装/验证。更新后的安装源仍在同一个固定用户目录，不另外生成备份版本；Codex自己的版本缓存由宿主管理。
 
-~~~sh
-git pull --ff-only
-npm ci --ignore-scripts
-npm run build
-npm run plugin:install
-npm run plugin:verify
-~~~
+安装后关闭并重新打开“执行轨迹”。若桌面仍缓存旧界面/服务，待任务结束后再完整重启桌面。仅说明更新无需重启。卸载在Codex Plugins中进行；需要移除市场时使用Codex CLI的marketplace remove，不自行删除其他插件目录。
 
-安装后关闭并重新打开“执行轨迹”。若桌面仍缓存旧界面/旧服务，待正在运行的任务结束后再重启桌面；不要中断其他Agent来更新。安装版本以验证器输出为准，面板能力见功能说明。仅README/注释更新则无需重启。卸载在Codex Plugins中进行。只准备安装目录而不注册：node scripts/install.mjs --prepare-only；这一步尚未安装插件。
+只准备运行文件与本地市场而不注册：node scripts/install.mjs --prepare-only。该模式在下载目录的.local/install-marketplace产生待安装内容，不代表正式安装完成。
 
 只读sessions/archived_sessions，可选session_index.jsonl只显示标题；默认CODEX_HOME或~/.codex。不读认证、不修改日志/数据库/模型/代理，不额外调用模型。
 

@@ -2,47 +2,34 @@
 
 ## 源码到插件的安装流程
 
-产品形态是桌面聊天内的插件。源代码、插件发行包、安装源、运行缓存分别承担不同职责。
+统一入口为node scripts/install.mjs。源码包存在src/cli.ts时，先通过当前Node运行npm-cli.js执行ci --ignore-scripts，再直接运行build.mjs；预构建包跳过此步。两种方式随后共用固定市场准备、CLI安装和实际MCP验证。根目录由import.meta.url确定，与终端当前目录无关。
 
-| 阶段 | 操作 | 生成/使用的位置 | 是否已经安装 |
-| --- | --- | --- | --- |
-| 下载源码 | git clone 或 Source code ZIP | `src/`、`scripts/`、`tests/`、文档、package.json | 否 |
-| 安装依赖 | npm ci --ignore-scripts | 下载目录的 `node_modules/` | 否 |
-| 构建 | npm run build | 下载目录的 `dist/` | 否 |
-| 安装 | npm run plugin:install | 准备 `.local/install-marketplace/`；注册后由 Codex 写入安装缓存与启用配置 | 是，命令成功后 |
-| 验证 | npm run plugin:verify | 启动已安装缓存中的 MCP，检查版本、入口与 UI | 验证已安装结果 |
-| 日常使用 | 在目标聊天打开“执行轨迹” | 桌面启动安装缓存中的 Node 服务，界面在宿主面板展示 | 使用已安装副本 |
-
-源码到安装副本的目录示意：
+| 阶段 | 负责文件 | 行为 |
+| --- | --- | --- |
+| 环境检查 | scripts/install-support.mjs | 检查CLI的--version；Windows支持exe、npm shim的JS入口及当前用户Store登记 |
+| 源码构建 | scripts/install.mjs + build.mjs | 直接Node argv调用npm入口和构建，不经过PowerShell脚本或shell拼接 |
+| 固定安装源 | scripts/install.mjs | 按白名单复制到CODEX_HOME/agentus-trace/marketplace，不复制私人文件 |
+| 注册与安装 | 官方Codex CLI | 更新agentus-local来源并安装到宿主版本缓存，不直接改缓存/配置文件 |
+| 验证与提示 | dist/verify-plugin.mjs | 独立启动安装MCP检查版本、入口和UI，验证成功后才打印整体成功 |
 
 ~~~text
-下载的源码目录/
-├── src/                         开发源码
-├── scripts/                     构建、安装、验证、打包工具
-├── tests/                       永久测试
-├── node_modules/                npm ci产生的开发/构建依赖
-├── dist/                        build生成的运行文件
-└── .local/install-marketplace/   当前安装器准备并注册的本地市场
-
-CODEX_HOME（默认 ~/.codex）/
-├── config.toml                  Codex记录市场来源与插件启用状态
-└── plugins/cache/agentus-local/agentus-trace/<版本>/
-    ├── .codex-plugin/plugin.json
-    ├── .mcp.json                 安装时写入本机Node路径，cwd相对缓存根
-    └── dist/                    实际运行文件，无需源码和node_modules
+下载源码/预构建包 → node scripts/install.mjs
+                    ↓ 源码时自动依赖/构建
+CODEX_HOME/agentus-trace/marketplace/       固定安装源
+  .agents/plugins/marketplace.json
+  plugins/agentus-trace/
+                    ↓ Codex CLI注册和安装
+CODEX_HOME/plugins/cache/agentus-local/agentus-trace/<版本>/
+  .codex-plugin/plugin.json
+  .mcp.json                               本机Node路径与相对cwd
+  dist/                                   实际运行文件
 ~~~
 
-`npm ci` 只是依赖安装，`build` 只是编译；二者都不调用插件注册。`plugin:install` 通过 Codex CLI 注册市场并安装，`plugin:verify` 单独启动缓存检查，不代表原生菜单点击已验收。`--prepare-only` 仅准备市场目录，尚未注册安装。
+安装成功后不依赖下载目录，但固定市场源、运行缓存、Node需保留。0.1.4的市场位于下载目录.local/install-marketplace，需新版重新注册成功后才可删除旧来源。--prepare-only仍只在下载目录准备.local/install-marketplace，不修改用户安装，不报告整体成功。
 
-预构建发行包已经包含 `dist` 和打包后的验证器。普通用户下载 Release 附件，直接运行 `node scripts/install.mjs` 与 `node dist/verify-plugin.mjs`，跳过依赖下载和构建；日常仍在桌面内使用同一个插件。
+Windows CLI查找顺序为PATH、常规用户安装位置、Get-AppxPackage的当前用户OpenAI.Codex登记；路径按实际包信息获取，不写死版本，也不改PATH。npm shim转换为其已安装JS入口，所有子进程传argv，不拼cmd字符串。自定义位置可通过--codex指定。macOS使用PATH中的CLI；文件复制/市场目录/进程调用共用跨平台代码。
 
-### 当前下载目录与缓存的依赖
-
-当前安装器把市场放在下载目录的 `.local/install-marketplace`，Codex配置保留该来源路径。Node服务的运行入口在缓存内，所以无需打开源码或保留安装终端；市场管理却仍依赖下载目录。
-
-隔离CODEX_HOME验证了两种结果：移开下载目录后，缓存的独立MCP验证通过；插件列表则因市场清单路径失效而报错。从另一个目录再次运行安装器能更新市场来源。当前可删除原压缩包，解压/源码目录应保留，不能仅凭缓存独立运行就承诺整目录可删。
-
-官方[插件打包说明](https://developers.openai.com/plugins/build/plugins#how-local-marketplaces-work)区分市场与安装缓存；[CLI命令说明](https://learn.chatgpt.com/docs/developer-commands#codex-plugin-marketplace)说明市场注册和插件安装是不同操作。本文的具体路径和行为以本项目安装器及隔离CLI验证为准。
+官方[插件打包说明](https://developers.openai.com/plugins/build/plugins#how-local-marketplaces-work)区分市场与安装缓存；CLI负责实际注册。新版回归包含合成CLI编排与真实MCP、移走下载目录后市场仍可读、无缓存错误提示及跨平台路径；原生桌面与macOS实机另验。
 
 ## 源码阅读路线
 
@@ -73,20 +60,16 @@ CODEX_HOME（默认 ~/.codex）/
 
 ## 命令
 
-Node.js24+；Python3仅用于开发期发布检查和ZIP打包，产品运行时不依赖Python。
+Node.js24+；Python3仅用于开发期发布检查和ZIP打包，产品运行时不依赖Python。新增scripts/install-support.mjs集中处理安装期命令定位；tests/installer.test.mjs保护真实打包安装与错误行为。
 
-从源码安装插件：
+普通源码安装：
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
-cd agentus-trace
-npm ci --ignore-scripts
-npm run build
-npm run plugin:install
-npm run plugin:verify
+node ./agentus-trace/scripts/install.mjs
 ~~~
 
-源码检查：
+手工构建/检查（Windows的npm.ps1若被策略阻止，可将npm替换为npm.cmd）：
 
 ~~~sh
 npm ci --ignore-scripts
@@ -226,3 +209,7 @@ npm run package
 ~~~
 
 输出在被忽略的.scratch/releases，仅按白名单打包，无个人Node路径、AGENTS、真实日志和本地规划。构建同时生成dist/verify-plugin.mjs，发行包安装/验证均无需node_modules。发布前审查ZIP文件列表、校验SHA256、执行独立目录验证并等待三平台CI；使用同一份文件作为release资产。
+
+## 紧凑面板布局
+
+viewer.ts把来源详情置于页头、导航和工具区放在同一个可换行容器、底部统计与只读说明共行。execution-view.ts把当前状态呈现为单行，补充信息用原生details按需展开，并复用每聊天的展开状态Set；不改变事件/计时口径。styles.css以容器宽度排布，不靠缩小正文或移除控件压缩高度。

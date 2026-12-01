@@ -95,6 +95,12 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const sourceId = action("", () => { if (activeId) void copy(activeId, sourceId); }, "at-source-id");
   sourceId.title = "复制所查看聊天的完整 ID";
   source.append(sourceLabel, sourceId);
+  // 聊天来源移入页头按需展开，保留身份说明和完整ID复制能力。
+  const binding = element("details", "at-binding");
+  const bindingSummary = element("summary", "at-binding-summary"); bindingSummary.title = "聊天来源与完整ID";
+  const bindingBadge = element("span", "at-binding-label", "等待绑定");
+  bindingSummary.append(bindingBadge, icon("chevron-down")); binding.append(bindingSummary, source); controls.prepend(binding);
+  binding.addEventListener("keydown", event => { if (event.key === "Escape" && binding.open) { event.stopPropagation(); binding.open = false; bindingSummary.focus(); } });
   const toolbar = element("div", "at-toolbar");
   const layouts = element("div", "at-layouts");
   layouts.setAttribute("role", "group");
@@ -167,7 +173,10 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     node.append(summary, body); metricsPanel.append(node); return { node, summary, body };
   });
   const [sessionStats, tokenStats, contextStats] = cards;
-  shell.append(header, source, currentHost, navigation, toolbar, overview, banner, status, workspace, metricsPanel, footer);
+  const tools = element("div", "at-tools"); tools.append(navigation, toolbar);
+  const bottom = element("div", "at-bottom"); bottom.append(metricsPanel, footer);
+  footer.title = "只读本地记录；按Codex回合分组，执行中补充提问可属于同一回合";
+  shell.append(header, currentHost, tools, overview, banner, status, workspace, bottom);
   root.replaceChildren(shell);
 
   function current(): ReadingState | undefined { return states.get(activeId); }
@@ -187,6 +196,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     chatTitle.textContent = state?.session.title || "执行轨迹";
     chatTitle.title = `${state?.session.cwd || ""}\n${state?.session.title || ""}`;
     source.dataset.mode = bootstrap?.mode || "pending";
+    bindingBadge.textContent = bootstrap?.mode === "demo" ? "合成演示" : bootstrap?.mode === "preview" ? "手动预览" : state ? "已绑定" : "等待绑定";
     sourceLabel.textContent = bootstrap?.mode === "demo" ? "固定合成示例，未读取或监视你的聊天" : bootstrap?.mode === "preview" ? "手动选择记录，不会跟随 Codex 当前聊天" : state ? "已绑定当前聊天" : "等待宿主提供当前聊天身份";
     const viewingChild = Boolean(rootId && activeId !== rootId);
     if (viewingChild) sourceLabel.textContent = bootstrap?.mode === "native" ? `主聊天已绑定（${rootId.slice(0, 8)}），正在查看关联子 Agent` : bootstrap?.mode === "demo" ? "固定合成示例中的子 Agent，未监视真实聊天" : "手动记录的关联子 Agent，不会跟随 Codex 当前聊天";
@@ -196,6 +206,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     sourceId.hidden = !state;
     followButton.replaceChildren(icon(state?.paused ? "play" : "pause"), document.createTextNode(state?.paused ? "继续刷新" : "暂停刷新"));
     latestButton.replaceChildren(icon("latest"), document.createTextNode("回到最新"));
+    followButton.title = state?.paused ? "继续刷新" : "暂停刷新"; latestButton.title = "回到最新";
     followButton.setAttribute("aria-pressed", String(state ? !state.paused : false));
     followButton.disabled = latestButton.disabled = search.disabled = filter.disabled = !state;
     viewButton.setAttribute("aria-pressed", String(state?.view === "parallel"));
@@ -210,7 +221,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
     for (const [layout, button] of layoutButtons) button.setAttribute("aria-pressed", String(state?.layout === layout));
     const visible = state ? filterEvents(state.events, state.query, state.filter).length : 0;
-    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "每秒检查，固定阅读位置"), element("span", "", state ? `${visible} / ${state.total} 条` : "尚未载入记录"));
+    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "每秒检查，固定阅读位置"), element("span", "", state ? traceView ? `${visible} / ${state.total} 条` : `${state.execution?.retainedEvents ?? state.total} 条保留记录` : "尚未载入记录"));
     if (state?.session.model) statusText.append(element("span", "at-model-label", state.session.model));
     newRecordsButton.hidden = !state || !state.newRecords && !state.newRecordGap || state.follow;
     newRecordsButton.textContent = state?.newRecordGap ? "有新记录 · 回到最新" : `新增 ${state?.newRecords ?? 0} 条 · 回到最新`;
@@ -258,6 +269,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   // 这里只控制导航与每聊天阅读状态；明确子会话仍须由服务端验证祖先链。
   function activate(id: string): void {
+    binding.open = false;
     if (!bootstrap || (!bootstrap.canSelectSession && id !== rootId && !explicitChildren.has(id))) return;
     if (queryTimer) clearTimeout(queryTimer);
     if (current()) current()!.scrollTop = viewport.scrollTop;
@@ -525,7 +537,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const oldTop = viewport.scrollTop, oldHeight = viewport.scrollHeight;
     const focusedEvidence = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-evidence-id]")?.dataset.evidenceId : undefined;
     const focusedId = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-event-id]")?.dataset.eventId : undefined;
-    updateChrome(); renderOverview(); currentHost.replaceChildren(renderCurrent(state?.execution, selectEvidence)); content.replaceChildren();
+    updateChrome(); renderOverview(); currentHost.replaceChildren(renderCurrent(state?.execution, selectEvidence, state?.activityExpanded)); content.replaceChildren();
     if (!state) { content.append(empty("尚未绑定当前聊天", "请从 Codex 当前聊天的执行轨迹入口打开面板。")); renderInspector(); return; }
     if (!state.loaded) { content.append(empty("正在读取执行记录", "仅读取这条聊天在本机保存的记录。")); renderInspector(); return; }
     if (state.diagnostics.length) {
@@ -569,6 +581,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   function selectEvidence(eventId: string): void {
     const state = current(), evidence = state?.execution?.evidence[eventId];
     if (!state || !evidence) return;
+    state.activityExpanded.delete("current-details");
     const existing = state.events.find(event => event.id === eventId);
     if (!existing) state.evidenceEvent = { ...evidence, actor: "", rawRefs: [] };
     selectEvent(existing ?? state.evidenceEvent!);

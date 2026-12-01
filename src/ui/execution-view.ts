@@ -1,4 +1,4 @@
-import type { ExecutionDTO, ExecutionSegment, TraceStatus } from "../core/contracts.js";
+import type { ExecutionDTO, TraceStatus } from "../core/contracts.js";
 import { element, action, icon, clock } from "./dom.js";
 
 type Select = (eventId: string) => void;
@@ -30,7 +30,7 @@ function showPlan(dto: ExecutionDTO, id: string | undefined, select: Select): HT
   for (const item of plan) { const row = element("li", "at-plan-" + item.status); row.append(element("span", "at-plan-state", item.status === "completed" ? "已完成" : item.status === "in_progress" ? "进行中" : "待办"), document.createTextNode(item.step)); list.append(row); }
   box.append(list); return box;
 }
-export function renderCurrent(dto: ExecutionDTO | undefined, select: Select): HTMLElement {
+export function renderCurrent(dto: ExecutionDTO | undefined, select: Select, expanded = new Set<string>()): HTMLElement {
   const box = element("section", "at-current"); box.setAttribute("aria-label", "当前执行情况");
   if (!dto) { box.append(element("span", "at-current-state", "正在读取执行情况")); return box; }
   const current = dto.current;
@@ -38,13 +38,22 @@ export function renderCurrent(dto: ExecutionDTO | undefined, select: Select): HT
   heading.append(icon(current.state === "waiting" ? "clock" : current.state === "ended" ? "check" : "list"), element("strong", "", current.state === "waiting" ? "等待调用返回" : current.state === "ended" ? "最近回合已结束" : current.state === "recorded" ? "最近已记录操作" : "执行情况未记录"), element("span", "at-current-turn", turn(current.turnNumber)));
   box.append(heading);
   const focus = current.activeIds.at(-1) ?? current.lastEventId;
-  if (focus) box.append(link(dto, focus, select));
-  if (current.activeIds.length > 1 || current.omittedActive) box.append(note(`另有 ${Math.max(0, current.activeIds.length - 1) + current.omittedActive} 项调用未记录结束；状态以日志为准。`));
-  if (current.inputId) { const input = dto.evidence[current.inputId]; box.append(link(dto, current.inputId, select, (input?.inputNumber && input.inputNumber > 1 ? "最近补充：" : "最近输入：") + (input?.preview ?? "用户消息"))); }
+  const operation = element("div", "at-current-action"); if (focus) operation.append(link(dto, focus, select)); box.append(operation);
   const e = current.lastEventId ? dto.evidence[current.lastEventId] : undefined;
   if (e) { const age = element("span", "at-current-age"); age.dataset.timestamp = e.timestamp; age.textContent = "最后有效记录 " + clock(e.timestamp); box.append(age); }
-  return box;
+  // 常驻一行状态，输入与完整说明放在可键盘展开的浮层；不挤占事件阅读区。
+  const more = element("details", "at-current-details"); more.open = expanded.has("current-details");
+  const summary = element("summary", "at-current-summary", "详情"); summary.append(icon("chevron-down")); summary.title = "最近输入与执行状态详情";
+  const body = element("div", "at-current-popover");
+  if (current.inputId) { const input = dto.evidence[current.inputId]; body.append(link(dto, current.inputId, select, (input?.inputNumber && input.inputNumber > 1 ? "最近补充：" : "最近输入：") + (input?.preview ?? "用户消息"))); }
+  if (current.activeIds.length > 1 || current.omittedActive) body.append(note(`另有 ${Math.max(0, current.activeIds.length - 1) + current.omittedActive} 项调用未记录结束；状态以日志为准。`));
+  if (e) body.append(note("最后有效记录：" + new Date(e.timestamp).toLocaleString("zh-CN")));
+  body.append(note("状态来自已保存日志；没有新记录不表示Agent卡住。点击操作可查看参数和结果。"));
+  more.append(summary, body); more.addEventListener("toggle", () => { if (more.open) expanded.add("current-details"); else expanded.delete("current-details"); });
+  more.addEventListener("keydown", event => { if (event.key === "Escape" && more.open) { event.stopPropagation(); more.open = false; summary.focus(); } });
+  box.append(more); return box;
 }
+
 function heading(title: string, dto: ExecutionDTO): HTMLElement {
   const header = element("header", "at-insight-heading"); header.append(element("h2", "", title), element("span", "", `基于最近 ${dto.retainedEvents.toLocaleString("zh-CN")} 条保留记录`)); return header;
 }
