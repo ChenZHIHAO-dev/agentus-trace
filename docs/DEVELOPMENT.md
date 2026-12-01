@@ -213,3 +213,11 @@ npm run package
 ## 紧凑面板布局
 
 viewer.ts把来源详情置于页头、导航和工具区放在同一个可换行容器、底部统计与只读说明共行。execution-view.ts把当前状态呈现为单行，补充信息用原生details按需展开，并复用每聊天的展开状态Set；不改变事件/计时口径。styles.css以容器宽度排布，不靠缩小正文或移除控件压缩高度。
+
+## 生命周期与重开排查
+
+NativeTraceClient拥有PostMessageTransport。dispose唤醒并清除初始等待、阻止后续绑定/读数、AbortController取消已有请求；host teardown期间保留传输来回送确认，pagehide再关闭桥。握手迟到和主题通知在关闭后不写回。后端统一处理stdin end/close、SIGINT/SIGTERM和stdout EPIPE，释放reader并关闭MCP，不强杀宿主或其他任务。
+
+tests/lifecycle.test.ts覆盖迟到握手、初始化等待、在途取消、真实App/AppBridge teardown确认和原始子进程管道关闭。关闭面板只释放该面板，不假定整个宿主共享服务也应结束。后端进程测试直接观察exit，不借SDK客户端自动强杀掩盖退出问题。
+
+宿主主进程getConnection/createAppHost异常与本插件的EPIPE并非同一异常。修复生命周期缺口后仍要通过原生重开对照核实相关性；不做未经授权的自动重启、不改Electron包、不注入重开延时。真实宿主日志与个人截图只留本地。

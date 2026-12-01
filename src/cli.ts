@@ -35,9 +35,21 @@ async function main(): Promise<void> {
   } else {
     // 默认模式把 stdin/stdout 留给 MCP 协议；预览地址等人读输出只在上面的预览分支打印。
     const server = createTraceServer(reader, html);
-    process.once("SIGTERM", () => { reader.dispose(); void server.close(); });
+    let closing: Promise<void> | undefined;
+    const stop = () => {
+      if (closing) return;
+      reader.dispose();
+      closing = server.close().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+    };
+    server.server.onclose = () => reader.dispose();
+    process.once("SIGINT", stop); process.once("SIGTERM", stop);
+    process.stdin.once("end", stop); process.stdin.once("close", stop);
+    // 宿主先关闭接收管道时，EPIPE是预期的连接终止，不让它成为未处理异常。
+    process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE") { console.error(error.message); process.exitCode = 1; }
+      stop();
+    });
     await server.connect(new StdioServerTransport());
-    process.stdin.once("end", () => reader.dispose());
   }
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
