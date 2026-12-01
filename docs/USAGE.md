@@ -130,7 +130,7 @@
 | 下载内容 | 操作 |
 | --- | --- |
 | Release附件 `agentus-trace-<版本>.zip` | 解压 → `cd "实际解压目录"` → `node scripts/install.mjs`；[逐步示例](../README.md#方法二下载-release-插件包安装) |
-| 克隆源码 | git clone后运行node ./agentus-trace/scripts/install.mjs，不必先cd |
+| 克隆源码 | `git clone` → `cd agentus-trace` → `node scripts/install.mjs`；已在仓库根目录则只运行最后一条 |
 | 已下载源码ZIP | 在含package.json/src/scripts的目录运行node scripts/install.mjs |
 
 源码方式自动调用npm的JS入口安装锁定依赖并构建，不经过npm.ps1，默认步骤不需要更改PowerShell执行策略。预构建包跳过构建，不需要npm或Python。安装器按脚本自身路径定位文件，不使用终端工作目录猜项目根。
@@ -181,6 +181,8 @@
 | 现象 | 判断与处理 |
 | --- | --- |
 | npm.ps1被执行策略拦截 | 属于PowerShell对ps1脚本的限制。新版默认只运行node安装器；需要手动开发命令时可用npm.cmd，无需修改全局策略 |
+| 找不到update.mjs | 旧版尚无固定更新器；先在源码根目录git pull --ff-only，再node scripts/install.mjs，或用新版Release安装一次。自定义CODEX_HOME使用安装器打印的实际命令 |
+| 找不到agentus-trace/agentus-trace/scripts/install.mjs | 当前已在仓库根目录，路径多了一层；运行node scripts/install.mjs |
 | npm ci提示缺package-lock.json | 先确认在仓库根；不要在git clone的父目录运行npm ci，也不要为此随意重建锁文件。新版直接运行克隆目录内的安装器即可 |
 | 已装桌面但codex不在PATH | 新版Windows安装器自动发现桌面CLI；只有自定义/受管环境检测失败时才使用--codex指定入口，勿照抄他人的WindowsApps版本路径 |
 
@@ -239,6 +241,12 @@ npm run preview -- --home "/path/to/.codex" --session <聊天ID> --port 0
 体验固定合成示例则执行npm run demo。Ctrl+C停止你启动的预览；端口占用时--port 0选空闲端口，不需停止其他程序。npm start用于MCP stdio服务，不会输出网页地址，日常由宿主调用。
 
 ## 更新与读取范围
+
+**首次安装、旧版迁移、以后更新是三个阶段。** 源码下载后必须运行安装器；git pull只更新源码。旧版0.1.5没有固定更新脚本。
+
+已有源码：先 `cd "实际仓库目录"`，再 `git pull --ff-only`，成功后 `node scripts/install.mjs`。当前已经在仓库根目录时，不要再在脚本路径中加一层agentus-trace/。
+
+看到0.1.6+的“安装并验证成功”和“以后更新”命令后，才使用固定更新器。若之前报过MODULE_NOT_FOUND、后来安装已成功，先前报错不代表后一次安装失败，无需重复安装来消除历史输出。
 
 0.1.6+已安装用户在任何目录运行：
 

@@ -2,6 +2,13 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 未发布 / Unreleased
+
+- 安装说明统一为git clone → cd仓库根目录 → node scripts/install.mjs；已有源码的更新明确先pull再安装，旧版迁移说明放在固定更新命令之前，补充两类MODULE_NOT_FOUND的处理。
+- CI的macOS任务改用官方macos-15-intel镜像，避开macos-latest ARM64运行器容量不足导致未启动即取消；保留相同测试，不将取消视为通过。
+
+English: clearer source/update prerequisites and macOS Intel CI runner selection after ARM64 allocation failures. Runtime remains 0.1.6.
+
 ## 0.1.6
 
 - 新增固定更新指令：安装验证后保留CODEX_HOME/agentus-trace/update.mjs，删除源码/下载目录仍能更新。选择最新已发布版本（含预发布），只升级不降级，--check只检查。

@@ -40,12 +40,13 @@ Run in the parent folder where you want the source:
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
-node ./agentus-trace/scripts/install.mjs
+cd agentus-trace
+node scripts/install.mjs
 ~~~
 
-The second command points directly to the cloned script: no cd step is required, and installation does not depend on the terminal's working directory. It downloads locked dependencies, builds, registers, installs and verifies. A first source build needs network access and npm supplied with Node.
+Run in order: clone, enter the repository root, then install. Resolve a failed step before continuing. The installer downloads locked dependencies, builds, registers, installs and verifies. A first source build needs network access and npm supplied with Node.
 
-If you already have the source, run this in the folder containing package.json, src and scripts:
+**If you are already in the repository root** (with package.json, src and scripts directly visible), run only the command below. Do not add another agentus-trace/ prefix:
 
 ~~~sh
 node scripts/install.mjs
@@ -83,7 +84,7 @@ Please install Agentus Trace on this computer:
 https://github.com/ChenZHIHAO-dev/agentus-trace
 
 Read the current README and check Node.js 24+. Prefer the prebuilt agentus-trace-<version>.zip from Releases, report the version and prerelease status, and verify its SHA256 when supplied. Do not confuse Source code assets with prebuilt archives.
-For 0.1.5+, extract the ZIP, cd into the extracted folder containing scripts/dist, then run node scripts/install.mjs. The installer detects the Codex CLI, installs and verifies. If no usable prebuilt archive exists, clone the source and run node ./agentus-trace/scripts/install.mjs; the installer handles dependencies and the build.
+For 0.1.5+, extract the ZIP, cd into the extracted folder containing scripts/dist, then run node scripts/install.mjs. The installer detects the Codex CLI, installs and verifies. If no usable prebuilt archive exists, clone the source, cd into the repository root, then run node scripts/install.mjs; the installer handles dependencies and the build.
 Use the installer's default fixed user directory. Manual system PATH or PowerShell policy changes are unnecessary. Report the exact failed stage and cause if setup fails; preparation or registration alone is not overall success.
 After [安装并验证成功], report the version, persistent marketplace source, plugin cache and verification result. With 0.1.5+, installation is independent of the download folder; keep Node and the fixed install directories. Leave development-source retention to me.
 Do not quit desktop or stop running Agents automatically. Explain where to open Execution Trace in Codex, distinguishing protocol verification from a confirmed native desktop launch.
@@ -113,6 +114,30 @@ Wait for “已绑定当前聊天”. Daily use needs no installation terminal, 
 
 ## Update the plugin
 
+Choose the path matching your current setup:
+
+| Current setup | Update steps |
+| --- | --- |
+| Existing source checkout | In the repository root, run `git pull --ff-only`, then `node scripts/install.mjs` after the pull succeeds |
+| 0.1.6+ installed and the fixed updater exists | Use the one-command updater below from any directory |
+| Older installation with no source or fixed updater | Download a newer Release plugin archive and install it once using method 2 |
+
+### Existing source: pull, then install
+
+First enter your existing checkout, replacing this example with its actual path:
+
+~~~powershell
+cd "D:\Projects\agentus-trace"
+git pull --ff-only
+node scripts/install.mjs
+~~~
+
+`git pull` updates the source checkout. `node scripts/install.mjs` builds, updates the installed copy and creates the fixed updater. Pulling alone does not update the installed plugin.
+
+### After installing 0.1.6+: use the fixed updater
+
+First complete an installation ending with **✅ [安装并验证成功] Agentus Trace v0.1.6 (or newer)** and the **🔄 以后更新** command. Older versions have no fixed updater; running it before installation produces `MODULE_NOT_FOUND`. Complete the source or Release installation above first.
+
 **After installing 0.1.6+, update from any directory with one command.** No source checkout is required.
 
 Windows PowerShell:
@@ -131,7 +156,7 @@ It checks the latest published release (including prereleases), downloads the pr
 
 Inside the panel, choose **“已绑定” → “检查更新”** to see the running panel/server versions and copy the command. Checks contact GitHub only when clicked; no chat content is sent. There is no automatic installation or desktop restart.
 
-**0.1.5 and earlier:** install a newer Release archive once, or run `git pull --ff-only` followed by `node scripts/install.mjs` in your source checkout. Subsequent updates can use the single command.
+For `Cannot find module ...update.mjs`, confirm that newer installation completed. With custom CODEX_HOME, use the actual command printed by the installer. PowerShell paths use single backslashes; no doubled backslash escaping is needed.
 
 A running service may retain old code. After tasks finish, quit desktop, **wait for its old main process to exit**, then reopen and confirm the version. The host's [known quick-relaunch exception](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found) is not declared fixed by the plugin cleanup changes.
 

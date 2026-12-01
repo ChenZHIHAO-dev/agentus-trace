@@ -40,12 +40,13 @@ Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右�
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
-node ./agentus-trace/scripts/install.mjs
+cd agentus-trace
+node scripts/install.mjs
 ~~~
 
-第二条直接指定克隆后的脚本路径，不需要先 `cd`，安装器也不依赖终端当前目录。它自动完成锁定依赖下载、构建、注册、安装和验证。首次构建需要网络和随 Node 提供的 npm。
+依次执行：克隆 → 进入仓库根目录 → 安装。某一步报错时先处理该步骤，再继续。安装器自动下载锁定依赖、构建、注册、安装并验证；首次构建需要网络和随Node提供的npm。
 
-如果已经下载或克隆源码，在含 `package.json`、`src`、`scripts` 的目录运行：
+**如果已经在仓库根目录**（终端路径末尾就是 `agentus-trace`，当前目录直接有 `package.json`、`src`、`scripts`），只运行下一条。脚本路径无需再加一层 `agentus-trace/`：
 
 ~~~sh
 node scripts/install.mjs
@@ -83,7 +84,7 @@ node scripts/install.mjs
 https://github.com/ChenZHIHAO-dev/agentus-trace
 
 读取当前README，检查Node.js 24+，优先下载Releases的预构建agentus-trace-<版本>.zip，说明版本及是否为预发布；有SHA256文件时核对下载内容，不把Source code误作预构建包。
-0.1.5+先解压，再cd进入解压后的内层目录（直接含scripts、dist），然后运行node scripts/install.mjs，安装器会检测Codex CLI并自动安装、验证。没有可用预构建包时克隆源码，运行node ./agentus-trace/scripts/install.mjs，由安装器完成依赖和构建。
+0.1.5+先解压，再cd进入解压后的内层目录（直接含scripts、dist），然后运行node scripts/install.mjs，安装器会检测Codex CLI并自动安装、验证。没有可用预构建包时克隆源码，cd进入仓库根目录，然后运行node scripts/install.mjs，由安装器完成依赖和构建；已在仓库根目录时不要再加一层agentus-trace/。
 使用安装器默认的固定用户安装目录，不需要手工修改系统PATH或PowerShell执行策略。缺少依赖或安装报错时说明具体失败阶段和原因，不把“仅准备”或“注册完成”当作完整成功。
 看到“[安装并验证成功]”后，报告版本、固定安装源、运行缓存和验证结果。0.1.5+安装源已与下载目录分离；Node和固定安装目录需保留，开发源码是否保留由我决定。
 不要自动退出桌面或停止现有Agent任务。告诉我在Codex中打开“执行轨迹”的入口，并区分独立协议验证与实际桌面入口确认。
@@ -113,6 +114,30 @@ https://github.com/ChenZHIHAO-dev/agentus-trace
 
 ## 更新插件
 
+先按当前状态选择：
+
+| 当前状态 | 如何更新 |
+| --- | --- |
+| 已克隆源码，想更新安装 | 在仓库根目录先 `git pull --ff-only`，成功后运行 `node scripts/install.mjs` |
+| 已成功安装0.1.6+，固定更新脚本存在 | 使用下方的一条命令，可在任意目录执行 |
+| 只有旧版安装，没有源码或固定更新脚本 | 下载新版Release插件包，按上方方法二安装一次 |
+
+### 已有源码：拉取后还要安装
+
+先进入原仓库目录（替换为你的实际路径），再依次执行：
+
+~~~powershell
+cd "D:\Projects\agentus-trace"
+git pull --ff-only
+node scripts/install.mjs
+~~~
+
+`git pull`只更新下载的源码；`node scripts/install.mjs`才会构建、更新已安装副本并生成固定更新脚本。**不能只执行git pull后就认为安装已更新。**
+
+### 已安装0.1.6+：以后使用固定更新命令
+
+必须先看到一次 **✅ [安装并验证成功] Agentus Trace v0.1.6（或更高）**，以及安装器打印的 **🔄 以后更新**。旧版没有这个脚本，直接运行会出现 `MODULE_NOT_FOUND`。这时按上面的源码更新步骤或Release安装步骤完成一次安装。
+
 **0.1.6+ 安装成功后，在任意目录运行一条命令即可更新**，不需要重新下载源码。
 
 Windows PowerShell：
@@ -131,7 +156,7 @@ node "$HOME/.codex/agentus-trace/update.mjs"
 
 面板点 **“已绑定” → “检查更新”**，查看面板/服务的实际版本并复制更新命令。检查只在点击后访问GitHub，不发送聊天数据，不自动安装或重启桌面。
 
-**0.1.5及更早版本**没有固定更新器：按上面的Release方法安装一次新版；或者在原源码目录 `git pull --ff-only` 后运行 `node scripts/install.mjs`。以后就能使用一条命令更新。
+出现 `Cannot find module ...update.mjs` 时，先确认已完成新版安装；自定义CODEX_HOME时使用安装器打印的实际命令。PowerShell路径使用单个反斜杠 `\`，不必写成 `\\`。
 
 已打开的服务可能仍是旧代码。待任务结束后退出桌面，**等旧主进程退出后再打开**，在面板确认版本。快速重开可能触发宿主[已知异常](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found)；插件资源释放改动不代表该宿主异常已修复。
 
