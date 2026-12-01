@@ -24,40 +24,82 @@ A local, read-only desktop plugin. Open “执行轨迹” in the Codex chat's r
 
 ## Quick start
 
-### 1. Prepare the environment
+Prepare ChatGPT/Codex desktop with local MCP Apps conversation views, **Node.js 24+**, and the **Codex CLI**. Check them in a terminal:
 
-- ChatGPT/Codex desktop supporting local MCP Apps conversation views.
-- **Node.js 24+** to run the plugin service; keep it installed.
-- **Codex CLI** for installation, updates and plugin management. Check it with `codex --version`.
+~~~sh
+node --version
+codex --version
+~~~
 
-### 2. Download and install
+Keep Node installed after setup. The CLI registers and manages the plugin. Source builds also require npm; the clone command below requires Git, or you can download and extract a source ZIP.
 
-Choose a release under [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases) and download its **`agentus-trace-<version>.zip`** asset, such as `agentus-trace-0.1.4.zip`. This is the prebuilt plugin archive. GitHub's automatic `Source code (zip/tar.gz)` downloads are developer source archives.
+**Choose one of the three methods below; do not install all three.**
 
-Extract the plugin ZIP into a folder you intend to keep. Open a terminal in the extracted folder containing `scripts` and `dist`, then run:
+| Method | Who it is for | Steps |
+| --- | --- | --- |
+| [1. Build from source](#method-1-build-and-install-from-source) | Reading, modifying or building the source yourself | Download → dependencies → build → install plugin → verify |
+| [2. Release plugin archive](#method-2-install-a-release-plugin-archive) | Direct use, recommended | Download prebuilt ZIP → extract → install → verify, no npm build |
+| [3. Agent-assisted installation](#method-3-ask-a-coding-agent-to-install) | Delegating setup to an AI | Give an agent with local terminal access the prompt below to perform method 1 or 2 |
+
+### Method 1: Build and install from source
+
+Open a terminal in the parent folder where you intend to keep the source, then run:
+
+~~~sh
+git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
+cd agentus-trace
+npm ci --ignore-scripts
+npm run build
+npm run plugin:install
+npm run plugin:verify
+~~~
+
+npm ci downloads development dependencies, build generates dist, **plugin:install registers and installs the plugin**, and plugin:verify checks the result. Continue only after each command succeeds; address a failure before running the next step.
+
+If you already have the source, start with npm ci --ignore-scripts in the folder containing package.json, src and scripts. Do not clone again. GitHub's Code → Download ZIP and automatic Release `Source code (zip/tar.gz)` downloads use this source-build path.
+
+### Method 2: Install a Release plugin archive
+
+1. Open [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), choose a version and check whether it is a prerelease.
+2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.4.zip`. This is the prebuilt plugin asset. Use method 1 for `Source code` assets.
+3. Extract it into a folder you intend to keep. Open a terminal in the extracted folder containing scripts and dist, then run:
 
 ~~~sh
 node scripts/install.mjs
 node dist/verify-plugin.mjs
 ~~~
 
-The first command registers and installs the plugin; the second checks the installation. A message starting “已安装v…：实际配置启动成功” confirms the independent check passed. The prebuilt archive needs no npm install, npm ci or build step.
+The first command registers and installs the plugin; the second checks it. This method needs no npm install, npm ci, build step or Python.
 
-**Keep the extracted folder with the current installer.** Desktop runs a separate cached plugin, but its local marketplace remains registered under `.local/install-marketplace` in that folder. Deleting the folder breaks marketplace listing and subsequent management. The original ZIP file may be deleted. See [which files to keep, Chinese](docs/USAGE.md#安装后哪些文件要保留).
+### Method 3: Ask a coding agent to install
 
-### 3. Open in your chat
+Copy the complete prompt below to Codex or another coding agent with local terminal, file and download access. A text-only chat cannot perform installation on your computer.
 
-Let running tasks finish, then fully quit and reopen desktop. On Windows, wait for its main process to exit before relaunching. Open:
+~~~text
+Please install Agentus Trace on this computer. Repository:
+https://github.com/ChenZHIHAO-dev/agentus-trace
+
+Read the current README quick start first. Check the OS, Node.js 24+ and Codex CLI; identify missing dependencies and how to resolve them.
+Choose a writable folder under my user account that I can keep, and report its path. Prefer the prebuilt agentus-trace-<version>.zip from Releases. Report the selected version and whether it is a prerelease; do not mistake Source code assets for a prebuilt plugin. Verify the downloaded archive against its SHA256 file when provided.
+For a prebuilt archive, extract it and run node scripts/install.mjs followed by node dist/verify-plugin.mjs in the folder containing scripts and dist.
+If no usable prebuilt archive exists, clone the source and run npm ci --ignore-scripts, npm run build, npm run plugin:install and npm run plugin:verify in the repository root. Continue only after each step succeeds; report the failed step and cause if it does not.
+The current installer still depends on .local/install-marketplace under the download folder. Keep the extracted/source folder and the Node runtime.
+Do not quit desktop or stop running Agents automatically. Finish by reporting the version, folder to keep, installed plugin cache path, verification result and the desktop entry for Execution Trace. Distinguish independent protocol verification from a confirmed native desktop launch.
+~~~
+
+### After installation: Open in Codex
+
+Both manual methods and agent-assisted setup install the same in-chat plugin. A message starting “已安装v…：实际配置启动成功” confirms that the independent check passed.
+
+After first installation, let running tasks finish before fully quitting and reopening desktop. On Windows, wait for its main process to exit before relaunching. Open:
 
 **The intended Codex chat → new tab (+) in its right panel → ⋯ beside “打开” → “执行轨迹”.**
 
 ![Confirmed Windows native launch menu](docs/media/native-entry-menu.png)
 
-Wait for “已绑定当前聊天”. Pin the entry as a shortcut card for later use. Daily use needs no demo or preview command. See the [full usage and troubleshooting guide, Chinese](docs/USAGE.md).
+Wait for “已绑定当前聊天”. Pin the entry as a shortcut card for later use. Daily use needs no installation terminal, npm, demo or preview command.
 
-## Downloaded source instead?
-
-Source is for development, modifications or building the plugin yourself. Install dependencies, build, install the plugin and verify in sequence. Running only npm ci or npm run build does not install the plugin. See the [source-to-plugin workflow, Chinese](docs/DEVELOPMENT.md#源码到插件的安装流程) for commands and generated files.
+**Keep the extracted/source folder with the current installer, especially .local/install-marketplace inside it.** Desktop runs a separate cached copy, but the local marketplace remains registered in the download folder. The ZIP itself may be deleted. See [file retention and troubleshooting, Chinese](docs/USAGE.md#安装后哪些文件要保留) and the [source-to-plugin directory workflow, Chinese](docs/DEVELOPMENT.md#源码到插件的安装流程).
 
 ## Data and compatibility
 

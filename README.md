@@ -24,40 +24,82 @@ Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右�
 
 ## 快速入手
 
-### 1. 准备环境
+先准备支持本地 MCP Apps 会话视图的 ChatGPT/Codex 桌面版本、**Node.js 24+** 和 **Codex CLI**。在终端检查：
 
-- 支持本地 MCP Apps 会话视图的 ChatGPT/Codex 桌面版本。
-- **Node.js 24+**：运行插件服务，安装后仍需保留。
-- **Codex CLI**：用于安装、更新和管理插件；在终端运行 `codex --version` 应能看到版本。
+~~~sh
+node --version
+codex --version
+~~~
 
-### 2. 下载并安装插件
+Node 需为 v24 或更高版本，并在安装后保留；Codex CLI 用于注册和管理插件。从源码编译还需要 npm；下面的克隆命令需要 Git，也可下载源码 ZIP 后解压。
 
-在 [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases) 选择发布版本，下载附件 **`agentus-trace-<版本>.zip`**（例如 `agentus-trace-0.1.4.zip`）。这是已构建的插件发行包；GitHub 自动生成的 `Source code (zip/tar.gz)` 是开发源码包。
+**下面三种方式任选一种，无需重复安装。**
 
-将插件 ZIP 解压到准备保留的目录，用终端进入解压后含有 `scripts`、`dist` 的那一层，依次运行：
+| 方式 | 适合谁 | 需要做什么 |
+| --- | --- | --- |
+| [方法一：源码编译](#方法一从源码编译安装) | 想阅读、修改或自己构建源码 | 下载源码 → 安装依赖 → 构建 → 安装插件 → 验证 |
+| [方法二：Release 插件包](#方法二下载-release-插件包安装) | 想直接使用，推荐 | 下载预构建 ZIP → 解压 → 安装 → 验证，无需 npm 构建 |
+| [方法三：智能体协助](#方法三让智能体协助安装) | 想让 AI 帮忙执行安装 | 复制安装指令，让有本机终端权限的智能体代为完成前两种方式之一 |
+
+### 方法一：从源码编译安装
+
+在准备长期保留源码的父目录打开终端，依次运行：
+
+~~~sh
+git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
+cd agentus-trace
+npm ci --ignore-scripts
+npm run build
+npm run plugin:install
+npm run plugin:verify
+~~~
+
+`npm ci` 下载开发依赖，`build` 生成 `dist`，**`plugin:install` 才注册并安装插件**，`plugin:verify` 检查安装结果。逐条执行，确认每条命令成功后再继续。
+
+如果已经下载或克隆源码，直接在含 `package.json`、`src`、`scripts` 的目录中从 `npm ci --ignore-scripts` 开始，无需再克隆。GitHub 的 Code → Download ZIP，以及 Release 自动生成的 `Source code (zip/tar.gz)` 都按此方式构建。
+
+### 方法二：下载 Release 插件包安装
+
+1. 打开 [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases)，选择要安装的版本，注意是否标为预发布。
+2. 下载附件 **`agentus-trace-<版本>.zip`**，例如 `agentus-trace-0.1.4.zip`；这是已经构建的插件包。`Source code` 附件请按方法一使用。
+3. 解压到准备长期保留的目录，在含 `scripts`、`dist` 的那一层打开终端，依次运行：
 
 ~~~sh
 node scripts/install.mjs
 node dist/verify-plugin.mjs
 ~~~
 
-第一条注册并安装插件，第二条检查安装结果。看到“已安装v…：实际配置启动成功”表示独立检查通过。预构建包无需 `npm install`、`npm ci` 或 `npm run build`。
+第一条注册并安装插件，第二条检查安装结果。此方式不需要 `npm install`、`npm ci`、`npm run build` 或 Python。
 
-**当前安装后请保留解压目录。** 桌面运行的是独立插件缓存，但本地市场仍注册在解压目录的 `.local/install-marketplace`；删掉整个目录会影响插件列表和后续管理。原 ZIP 压缩文件可删除。目录关系见[安装后哪些文件要保留](docs/USAGE.md#安装后哪些文件要保留)。
+### 方法三：让智能体协助安装
 
-### 3. 在当前聊天中打开
+把下面整段复制给具有本机终端、文件和下载权限的 Codex 或其他编程智能体；只有文字问答能力的聊天窗口无法代替你执行本机安装。
 
-待正在运行的任务完成后，完整退出并重新打开桌面；Windows 等主进程退出后再重开。然后进入：
+~~~text
+请帮我在这台电脑安装 Agentus Trace，仓库：
+https://github.com/ChenZHIHAO-dev/agentus-trace
+
+先读取仓库当前 README 的快速入手说明，检查操作系统、Node.js 24+ 和 Codex CLI；缺少依赖时指出具体缺项和处理办法。
+选择当前用户可写、能够长期保留的目录，并告诉我实际路径。优先使用 Releases 中的预构建 agentus-trace-<版本>.zip，说明选中版本及是否为预发布；不要把 Source code 当成预构建插件包。有 SHA256 文件时校验下载内容。
+预构建包解压后，在含 scripts 和 dist 的目录依次运行 node scripts/install.mjs 和 node dist/verify-plugin.mjs。
+若没有可用的预构建包，改为克隆源码，在仓库根目录依次运行 npm ci --ignore-scripts、npm run build、npm run plugin:install、npm run plugin:verify。每步成功后再继续；出错时给出失败步骤和原因。
+当前安装器仍依赖下载目录中的 .local/install-marketplace，请保留安装所用的解压或源码目录，以及 Node 运行环境。
+不要自动退出桌面应用或停止正在运行的 Agent。安装后告诉我版本、保留目录、插件缓存路径、验证结果，以及在 Codex 中打开“执行轨迹”的入口；区分独立验证通过和实际桌面入口已验证。
+~~~
+
+### 安装完成后，在 Codex 中打开
+
+两种手动方式及智能体协助安装，最终都是同一个聊天内插件。看到“已安装v…：实际配置启动成功”表示独立检查通过。
+
+首次安装后，待正在运行的任务完成，再完整退出并重新打开桌面；Windows 等主进程退出后再重开。然后进入：
 
 **目标 Codex 聊天 → 右侧新建标签页（＋）→「打开」旁的「⋯」→「执行轨迹」。**
 
 ![新建标签页中的执行轨迹入口](docs/media/native-entry-menu.png)
 
-看到“已绑定当前聊天”后即可查看。可将菜单中的入口固定为快捷卡片，以后直接点击；不需要运行 demo 或 preview。[完整操作与排查](docs/USAGE.md)。
+看到“已绑定当前聊天”后即可查看。可将入口固定为快捷卡片，以后直接点击；日常不需要保留安装终端或运行 npm、demo、preview。
 
-## 下载的是源码？
-
-源码供开发、修改或自行构建。需依次完成依赖安装、构建、插件安装和验证；仅运行 `npm ci` 或 `npm run build` 尚未安装插件。具体命令和每步产生的文件见[源码安装与目录关系](docs/DEVELOPMENT.md#源码到插件的安装流程)。
+**当前安装后请保留源码／解压目录，尤其是其中的 `.local/install-marketplace`。** 桌面运行的是独立缓存，但插件市场仍注册在下载目录；原 ZIP 文件可删除。详见[文件保留与排查](docs/USAGE.md#安装后哪些文件要保留)，开发者可阅读[源码到插件的目录关系](docs/DEVELOPMENT.md#源码到插件的安装流程)。
 
 ## 数据与兼容范围
 
