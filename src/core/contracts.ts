@@ -87,6 +87,7 @@ export interface TimelineDTO {
   hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[]; metrics?: TraceMetricsDTO; execution?: ExecutionDTO;
 }
 export interface BootstrapDTO { version?: string; session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
+export interface UpdateJobDTO { id: string; version: string; state: "running" | "succeeded" | "failed"; message: string; pid?: number; }
 export interface UpdateInfoDTO { runningVersion: string; latestVersion: string; available: boolean; prerelease: boolean; url: string; command: string; }
 /** UI 只通过此接口读数；原生 MCP 和手动 HTTP 预览各自实现，均不经模型刷新。 */
 export interface TraceClient {
@@ -95,6 +96,8 @@ export interface TraceClient {
   readTimeline(sessionId: string, before?: number, limit?: number, sinceRevision?: number): Promise<TimelineDTO>;
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO>;
   checkUpdate?(): Promise<UpdateInfoDTO>;
+  startUpdate?(version: string): Promise<UpdateJobDTO>;
+  updateStatus?(id: string): Promise<UpdateJobDTO>;
   /** 取消可见面板的刷新，不影响 Codex 本身执行。 */
   dispose(): void;
 }

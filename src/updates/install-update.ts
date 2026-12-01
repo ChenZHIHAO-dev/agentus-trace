@@ -38,13 +38,14 @@ export function unpackRelease(archive: Uint8Array, checksum: string, version: st
   } });
 }
 
-interface UpdateOptions { checkOnly?: boolean; codex?: string; fetcher?: typeof fetch; currentVersion?: string; runInstall?: (directory: string) => void; log?: (text: string) => void; }
+interface UpdateOptions { checkOnly?: boolean; captureOutput?: boolean; codex?: string; fetcher?: typeof fetch; currentVersion?: string; expectedVersion?: string; runInstall?: (directory: string) => void; log?: (text: string) => void; }
 /** 更新器只在用户运行时工作，不常驻、不退出桌面、不结束其他Agent。 */
 export async function updatePlugin(options: UpdateOptions = {}): Promise<void> {
   const fetcher = options.fetcher ?? fetch, log = options.log ?? console.log;
   const current = options.currentVersion ?? VERSION;
   log(`🔎 [检查更新] Agentus Trace v${current}`);
   const release = await latestRelease(fetcher);
+  if (options.expectedVersion && release.version !== options.expectedVersion) throw new Error("发布版本已变化，请重新检查后更新。");
   log(`最新发布：v${release.version}${release.prerelease ? "（预发布）" : ""}\n${release.url}`);
   if (compareVersions(release.version, current) <= 0) { log("✅ [无需更新] 未发现更高的已发布版本。"); return; }
   if (options.checkOnly) { log("📦 [发现新版本] 去掉 --check 可下载、校验并安装此版本。"); return; }
@@ -65,8 +66,8 @@ export async function updatePlugin(options: UpdateOptions = {}): Promise<void> {
     log("✅ [校验通过] 开始调用插件安装器…");
     if (options.runInstall) options.runInstall(extracted);
     else {
-      const result = spawnSync(process.execPath, [path.join(extracted, "scripts/install.mjs"), ...(options.codex ? ["--codex", options.codex] : [])], { cwd: extracted, stdio: "inherit", windowsHide: true });
-      if (result.error || result.status !== 0) throw new Error(result.error?.message ?? "安装未完成，请查看上方安装器提示。原运行副本未被更新器直接改写。");
+      const result = spawnSync(process.execPath, [path.join(extracted, "scripts/install.mjs"), ...(options.codex ? ["--codex", options.codex] : [])], { cwd: extracted, stdio: options.captureOutput ? "pipe" : "inherit", encoding: "utf8", windowsHide: true });
+      if (result.error || result.status !== 0) throw new Error(result.error?.message ?? "安装未完成：" + (result.stderr || result.stdout || "请使用终端更新查看详情。").slice(-2000));
     }
     log("✅ [更新并验证成功] v" + release.version + "。已打开的面板/服务仍可能是旧版本，待任务结束后重载桌面再确认。");
   } finally {

@@ -59,3 +59,10 @@ test("完整更新复用安装器，成功/失败均清理临时目录且不谎�
     assert.equal(f.urls.length, 3);
   }
 });
+
+
+test("面板指定的版本改变时停止安装", async () => {
+  const f = source(); let installed = false;
+  await assert.rejects(updatePlugin({ expectedVersion: "98.0.0", fetcher: f.fetcher, runInstall: () => { installed = true; }, log() {} }), /版本已变化/);
+  assert.equal(installed, false); assert.equal(f.urls.length, 1);
+});

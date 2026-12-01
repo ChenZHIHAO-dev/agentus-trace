@@ -6,7 +6,7 @@
 
 **Follow what your Agent does, with inspectable evidence, inside the current Codex conversation.**
 
-A local, read-only desktop plugin. Open “执行轨迹” in the Codex chat's right panel; desktop starts its plugin service. Daily use needs no separate application, terminal window or npm command. No additional model API key is required.
+A local, read-only desktop plugin. Open “Agent 执行轨迹” in the Codex chat's right panel; desktop starts its plugin service. Daily use needs no separate application, terminal window or npm command. No additional model API key is required.
 
 ![Checks](https://github.com/ChenZHIHAO-dev/agentus-trace/actions/workflows/check.yml/badge.svg)
 
@@ -57,15 +57,15 @@ GitHub's Code → Download ZIP and automatic Release `Source code` archives use 
 ### Method 2: Install a Release plugin archive
 
 1. Choose a version under [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), noting whether it is a prerelease.
-2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.6.zip`. It is prebuilt; use method 1 for `Source code` assets.
+2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.7.zip`. It is prebuilt; use method 1 for `Source code` assets.
 3. Extract the ZIP into a folder, for example `agentus-trace-0.1.6`. Do not run commands inside an archive preview.
 4. Open PowerShell (Terminal on macOS). First enter the **extracted folder**, replacing this example with its actual location:
 
 ~~~powershell
-cd "D:\Downloads\agentus-trace-0.1.6"
+cd "D:\Downloads\agentus-trace-0.1.7"
 ~~~
 
-On macOS: `cd "$HOME/Downloads/agentus-trace-0.1.6"`. You should now see `scripts` and `dist` directly. If extraction added an outer folder, enter the inner one.
+On macOS: `cd "$HOME/Downloads/agentus-trace-0.1.7"`. You should now see `scripts` and `dist` directly. If extraction added an outer folder, enter the inner one.
 
 5. **Then run the installation command separately:**
 
@@ -104,7 +104,7 @@ If it prints **❌ [安装未完成]**, address the reported stage and rerun. Se
 
 After first installation, let running tasks finish before fully quitting and reopening desktop. On Windows, wait for the main process to exit. Open:
 
-**The intended Codex chat → new tab (+) in its right panel → ⋯ beside “打开” → “执行轨迹”.**
+**The intended Codex chat → new tab (+) in its right panel → ⋯ beside “打开” → “Agent 执行轨迹”.**
 
 ![Confirmed Windows native launch menu](docs/media/native-entry-menu.png)
 
@@ -154,7 +154,7 @@ node "$HOME/.codex/agentus-trace/update.mjs"
 
 It checks the latest published release (including prereleases), downloads the prebuilt ZIP, verifies SHA256, then installs and verifies. Add `--check` to check only. For a custom `CODEX_HOME`, use the actual command printed by the installer.
 
-Inside the panel, choose **“已绑定” → “检查更新”** to see the running panel/server versions and copy the command. Checks contact GitHub only when clicked; no chat content is sent. There is no automatic installation or desktop restart.
+In 0.1.7+, the header update icon checks once when opened and turns blue for a newer release. Click it to see versions, then explicitly install the update and view its result. The host may request permission for this maintenance operation. Desktop is never restarted automatically. Upgrade 0.1.6 once with the terminal command to obtain the button.
 
 For `Cannot find module ...update.mjs`, confirm that newer installation completed. With custom CODEX_HOME, use the actual command printed by the installer. PowerShell paths use single backslashes; no doubled backslash escaping is needed.
 

@@ -1,7 +1,7 @@
 import { VERSION } from "../core/version.js";
 import logoSvg from "../../assets/logo.svg";
 import { renderCurrent, renderTasks, renderFiles, renderIssues } from "./execution-view.js";
-import { element, action, icon, clock } from "./dom.js";
+import { element, action, icon, clock, contextRing } from "./dom.js";
 import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO, ExecutionDTO } from "../core/contracts.js";
 import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow } from "./view-model.js";
 import { formatTokens, percent, selectedRequestTokens } from "../core/metrics.js";
@@ -70,13 +70,16 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const detailErrors = new Map<string, string>();
   let overviewDrag: { pointerId: number; start: number; end: number; x: number; moved: boolean; epoch: number; clickedId?: string; items: ReturnType<typeof overviewItems>; previous?: ReadingState["range"] } | undefined;
   let suppressOverviewClick = false;
+  let updateTimer: ReturnType<typeof setTimeout> | undefined;
+  let availableVersion: string | undefined;
+  let updateInstalled = false;
   let queryTimer: ReturnType<typeof setTimeout> | undefined;
 
   root.classList.add("at-root");
   const shell = element("main", "at-shell");
   const header = element("header", "at-header");
   const identity = element("div", "at-identity");
-  const title = element("h1", "at-title", "执行轨迹");
+  const title = element("h1", "at-title", "Agent 执行轨迹");
   const chatTitle = element("span", "at-chat-title", "正在绑定当前聊天…");
   const logo = element("img", "at-brand-mark"); logo.src = "data:image/svg+xml," + encodeURIComponent(logoSvg); logo.alt = ""; logo.width = logo.height = 23;
   identity.append(logo, title, chatTitle);
@@ -97,18 +100,49 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   sourceId.title = "复制所查看聊天的完整 ID";
   source.append(sourceLabel, sourceId);
   const versionLabel = element("div", "at-update-version", "面板 v" + VERSION);
-  const updateResult = element("p", "at-update-result", "按需连接GitHub检查版本；不发送聊天记录。"); updateResult.setAttribute("role", "status");
+  const updateResult = element("p", "at-update-result", "版本信息"); updateResult.setAttribute("role", "status");
   const updateCommand = element("code", "at-update-command"); updateCommand.hidden = true;
   const copyUpdate = action("复制更新命令", () => { void copy(updateCommand.textContent ?? "", copyUpdate); }, "at-button"); copyUpdate.hidden = true;
   const checkUpdate = action("检查更新", () => { void checkUpdates(); }, "at-button");
-  source.append(versionLabel, checkUpdate, updateResult, updateCommand, copyUpdate);
+  const installUpdate = action("更新", () => { void installLatest(); }, "at-button at-install-update"); installUpdate.hidden = true;
+  const updateButton = action("", () => { binding.open = true; if (!availableVersion && !updateInstalled) void checkUpdates(); }, "at-icon-button at-update-button");
+  updateButton.append(icon("update")); updateButton.title = "版本与更新"; updateButton.setAttribute("aria-label", "版本与更新"); controls.append(updateButton);
+  source.append(versionLabel, checkUpdate, updateResult, installUpdate, updateCommand, copyUpdate);
+  async function installLatest(): Promise<void> {
+    if (!availableVersion || !client.startUpdate || !client.updateStatus) return;
+    installUpdate.disabled = true; checkUpdate.disabled = true; updateResult.textContent = "正在准备更新…";
+    try {
+      const job = await client.startUpdate(availableVersion); if (disposed) return;
+      const poll = async () => {
+        if (disposed) return;
+        try {
+          const result = await client.updateStatus!(job.id); if (disposed) return;
+          updateResult.textContent = result.message;
+          if (result.state === "running") updateTimer = setTimeout(() => { void poll(); }, 1500);
+          else {
+            updateInstalled = result.state === "succeeded";
+            installUpdate.hidden = updateInstalled; installUpdate.disabled = false; checkUpdate.disabled = false;
+            if (updateInstalled) { updateButton.classList.remove("is-available"); updateButton.title = "新版已安装，待重新载入"; }
+          }
+        } catch (error) { if (!disposed) { updateResult.textContent = message(error); installUpdate.disabled = false; checkUpdate.disabled = false; } }
+      };
+      await poll();
+    } catch (error) { if (!disposed) { updateResult.textContent = message(error) + " 可使用下方终端命令更新。"; installUpdate.disabled = false; checkUpdate.disabled = false; } }
+  }
   async function checkUpdates(): Promise<void> {
     if (!client.checkUpdate) { updateResult.textContent = "请在原生插件面板中检查更新，或在终端运行固定更新器。"; return; }
+    if (checkUpdate.disabled) return;
     checkUpdate.disabled = true; updateResult.textContent = "正在检查发布版本…";
     try {
       const info = await client.checkUpdate(); if (disposed) return;
       versionLabel.textContent = `面板 v${VERSION} · 服务 v${info.runningVersion}`;
-      updateResult.textContent = info.available ? `发现 v${info.latestVersion}${info.prerelease ? "（预发布）" : ""}。复制命令到终端运行；不会自动安装或重启。` : `没有更高的已发布版本（最新 v${info.latestVersion}）。`;
+      availableVersion = info.available ? info.latestVersion : undefined;
+      updateButton.classList.toggle("is-available", info.available && !updateInstalled);
+      updateButton.title = info.available ? `有新版本 v${info.latestVersion}` : `已是最新版本 v${info.runningVersion}`;
+      updateButton.setAttribute("aria-label", updateButton.title);
+      installUpdate.hidden = !info.available || !client.startUpdate || updateInstalled;
+      installUpdate.textContent = "更新到 v" + info.latestVersion;
+      updateResult.textContent = info.available ? `发现 v${info.latestVersion}${info.prerelease ? "（预发布）" : ""}。点击更新即可安装。` : `已是最新版本 v${info.runningVersion}。`;
       updateCommand.textContent = info.command; updateCommand.hidden = copyUpdate.hidden = false;
     } catch (error) { if (!disposed) updateResult.textContent = message(error); }
     finally { if (!disposed) checkUpdate.disabled = false; }
@@ -191,6 +225,19 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     node.append(summary, body); metricsPanel.append(node); return { node, summary, body };
   });
   const [sessionStats, tokenStats, contextStats] = cards;
+  function positionStatistics(): void {
+    const bounds = shell.getBoundingClientRect();
+    for (const card of cards) {
+      if (!card.node.open) continue;
+      const anchor = card.summary.getBoundingClientRect();
+      const width = card.body.getBoundingClientRect().width;
+      const left = Math.max(bounds.left + 8, Math.min(anchor.left, Math.min(innerWidth, bounds.right) - width - 8));
+      card.body.style.left = `${left - card.node.getBoundingClientRect().left}px`;
+      card.body.style.maxHeight = `${Math.max(60, Math.min(480, anchor.top - 12))}px`;
+    }
+  }
+  for (const card of cards) card.node.addEventListener("toggle", positionStatistics);
+  const statsResize = new ResizeObserver(positionStatistics); statsResize.observe(root); statsResize.observe(metricsPanel);
   const tools = element("div", "at-tools"); tools.append(navigation, toolbar);
   const bottom = element("div", "at-bottom"); bottom.append(metricsPanel, footer);
   footer.title = "只读本地记录；按Codex回合分组，执行中补充提问可属于同一回合";
@@ -239,11 +286,11 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
     for (const [layout, button] of layoutButtons) button.setAttribute("aria-pressed", String(state?.layout === layout));
     const visible = state ? filterEvents(state.events, state.query, state.filter).length : 0;
-    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "每秒检查，固定阅读位置"), element("span", "", state ? traceView ? `${visible} / ${state.total} 条` : `${state.execution?.retainedEvents ?? state.total} 条保留记录` : "尚未载入记录"));
+    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "已连接"), element("span", "", state ? traceView ? `${visible} / ${state.total} 条` : `${state.execution?.retainedEvents ?? state.total} 条保留记录` : "尚未载入记录"));
     if (state?.session.model) statusText.append(element("span", "at-model-label", state.session.model));
     newRecordsButton.hidden = !state || !state.newRecords && !state.newRecordGap || state.follow;
     newRecordsButton.textContent = state?.newRecordGap ? "有新记录 · 回到最新" : `新增 ${state?.newRecords ?? 0} 条 · 回到最新`;
-    statusTime.title = "面板可见且未暂停时约每秒检查；显示时间还取决于Codex日志落盘与读取耗时。";
+    statusTime.title = "最近同步时间";
     statusTime.textContent = state?.observedAt ? `读取于 ${clock(state.observedAt)}` : "";
     viewport.setAttribute("aria-busy", String(timelinePending.has(epoch)));
     const earlier = content.querySelector<HTMLButtonElement>(".at-earlier"); if (earlier) earlier.disabled = timelinePending.has(epoch);
@@ -415,9 +462,10 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const label = (card: typeof sessionStats, shape: string, text: string, name: string) => {
       card!.summary.replaceChildren(icon(shape), element("span", "", text)); card!.summary.setAttribute("aria-label", name + "：" + text);
     };
-    label(sessionStats, "clock", (stats?.turns ? count(stats.turns) + " 回合" : "回合未记录") + " · " + count(stats?.toolCalls) + " 次工具", "会话统计");
+    label(sessionStats, "gauge", (stats?.turns ? count(stats.turns) + " 回合" : "回合未记录") + " · " + count(stats?.modelRequests) + " 次请求 · " + rate(stats?.averageOutputTokensPerSecond) + "（回合）", "会话统计");
     label(tokenStats, "tokens", formatTokens(m?.total?.totalTokens) + " tok · 缓存 " + percent(m?.total?.cachedInputTokens, m?.total?.inputTokens), "Token用量");
     label(contextStats, "context", "上下文 " + percent(m?.contextTokens, m?.contextWindow), "上下文用量");
+    contextStats!.summary.firstChild?.replaceWith(contextRing(m?.contextTokens, m?.contextWindow));
     sessionStats!.body.replaceChildren(element("h3", "", "会话统计 · 整段已解析记录"), statFacts([
       ["Codex回合", stats?.turns ? count(stats.turns) : "未记录"], ["已结束回合", count(stats?.endedTurns)],
       ["用户消息", count(stats?.userMessages)], ["Agent消息", count(stats?.agentMessages)],
@@ -440,6 +488,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (m?.contextTokens !== undefined && m.contextWindow !== undefined && m.contextWindow > 0 && m.contextTokens <= m.contextWindow) {
       const progress = element("progress", "at-context-progress"); progress.max = m.contextWindow; progress.value = m.contextTokens; progress.setAttribute("aria-label", "上下文占用"); contextStats!.body.insertBefore(progress, contextStats!.body.children[1]!);
     }
+    positionStatistics();
   }
   function clearRange(): void {
     const state = current(); if (!state) return;
@@ -842,6 +891,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       const initial = await client.bootstrap();
       if (disposed) return;
       bootstrap = initial;
+      if (!document.hidden) void checkUpdates();
       versionLabel.textContent = `面板 v${VERSION} · 服务 ${initial.version ? "v" + initial.version : "未提供版本"}`;
       if (initial.canSelectSession) {
         sessions = await client.listSessions();
@@ -867,6 +917,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   return () => {
     disposed = true;
+    statsResize.disconnect();
     overviewDrag = undefined;
     root.removeEventListener("keydown", onRangeKey);
     epoch++;
@@ -874,6 +925,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (queryTimer) clearTimeout(queryTimer);
     document.removeEventListener("visibilitychange", onVisibility);
     viewport.removeEventListener("scroll", onScroll);
+    clearTimeout(updateTimer);
     details.clear(); detailVersions.clear();
     states.clear();
     client.dispose();

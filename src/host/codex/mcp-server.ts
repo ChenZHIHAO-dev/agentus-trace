@@ -1,3 +1,4 @@
+import { startUpdateJob, readUpdateJob } from "../../updates/jobs.js";
 import { checkRelease } from "../../updates/releases.js";
 import { VERSION } from "../../core/version.js";
 import { randomUUID } from "node:crypto";
@@ -41,7 +42,7 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
   const server = new McpServer({ name: "agentus-trace", version: VERSION });
   const bindings = new ConversationBindings();
   const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
-  server.registerResource("执行轨迹", VIEW_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+  server.registerResource("Agent 执行轨迹", VIEW_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: VIEW_URI, mimeType: "text/html;profile=mcp-app", text: html,
       _meta: { ui: { prefersBorder: false }, "openai/ui": { preferredDisplayMode: "fullscreen", availableDisplayModes: ["fullscreen"] } } }],
   }));
@@ -56,7 +57,7 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
   }
   // app-only 工具直接供面板调用；刷新不发送新用户消息，也不让模型代为读数。
   server.registerTool("trace_open", {
-    title: "执行轨迹", description: "在当前聊天旁边查看用户提问、Agent 消息、工具调用和执行结果。",
+    title: "Agent 执行轨迹", description: "在当前聊天旁边查看用户提问、Agent 消息、工具调用和执行结果。",
     inputSchema: {}, annotations,
     _meta: {
       ui: { resourceUri: VIEW_URI, visibility: ["app"] },
@@ -108,6 +109,16 @@ export function createTraceServer(reader: TraceReader, html: string): McpServer 
       const dto = await checkRelease(undefined, fetch, extra.signal);
       return { content: [], structuredContent: { ...dto } };
     } catch (error) { return errorResult(error); }
+  });
+  // 自更新是用户显式点击的维护写操作，和只读聊天工具分开声明。
+  for (const install of [true, false]) server.registerTool(install ? "trace_install_update" : "trace_update_status", {
+    title: install ? "更新Agent执行轨迹" : "读取更新进度",
+    inputSchema: { token: z.string().min(1), value: z.string().min(1).max(80) },
+    annotations: { readOnlyHint: !install, destructiveHint: false, openWorldHint: install, idempotentHint: !install },
+    _meta: { ui: { visibility: ["app"] } },
+  }, async (args, extra) => {
+    try { bindings.require(args.token, extra._meta); const dto = install ? await startUpdateJob(args.value) : await readUpdateJob(args.value); return { content: [], structuredContent: { ...dto } }; }
+    catch (error) { return errorResult(error); }
   });
   return server;
 }

@@ -1,6 +1,6 @@
 {
   "name": "agentus-trace",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Codex 聊天内的轻量执行轨迹面板",
   "private": true,
   "type": "module",

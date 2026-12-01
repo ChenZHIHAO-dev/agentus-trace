@@ -2,15 +2,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { updatePlugin } from "./install-update.js";
-
+import { saveUpdateJob } from "./jobs.js";
+let job: string | undefined, expected: string | undefined;
 try {
   if (Number(process.versions.node.split(".")[0]) < 24) throw new Error("更新需要 Node.js 24+。");
-  const { values } = parseArgs({ options: { check: { type: "boolean" }, codex: { type: "string" } } });
+  const { values } = parseArgs({ options: { check: { type: "boolean" }, codex: { type: "string" }, job: { type: "string" }, expected: { type: "string" } } });
+  job = values.job; expected = values.expected;
   const location = path.dirname(fileURLToPath(import.meta.url));
-  // 固定入口位于CODEX_HOME/agentus-trace；跨终端运行时仍使用安装时的数据根。
   if (path.basename(location) === "agentus-trace") process.env.CODEX_HOME = path.dirname(location);
-  await updatePlugin({ checkOnly: values.check, codex: values.codex });
+  if (job) {
+    if (!/^[0-9a-f-]{36}$/.test(job) || !expected) throw new Error("更新任务参数无效。");
+    await saveUpdateJob({ id: job, version: expected, state: "running", pid: process.pid, message: "正在下载、校验并安装…" });
+  }
+  await updatePlugin({ checkOnly: values.check, codex: values.codex, expectedVersion: expected, captureOutput: !!job });
+  if (job) await saveUpdateJob({ id: job, version: expected!, state: "succeeded", message: "更新已安装并验证。待任务结束后重新载入桌面以使用新版。" });
 } catch (error) {
-  console.error("❌ [更新未完成] " + (error instanceof Error ? error.message : String(error)));
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("❌ [更新未完成] " + message);
+  if (job && /^[0-9a-f-]{36}$/.test(job)) await saveUpdateJob({ id: job, version: expected ?? "", state: "failed", message });
   process.exitCode = 1;
 }

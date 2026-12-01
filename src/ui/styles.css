@@ -135,7 +135,7 @@ html,body,#app{height:100%;min-height:0;margin:0}
 .at-stat-summary{display:flex;align-items:center;gap:6px;padding:5px 8px;cursor:pointer;list-style:none;color:var(--m);border-radius:6px;min-height:28px;box-sizing:border-box}
 .at-stat-summary::-webkit-details-marker{display:none}.at-stat-summary:hover,.at-stat-card[open]>.at-stat-summary{color:var(--i);background:var(--s)}
 .at-stat-summary:focus-visible{outline:2px solid var(--a);outline-offset:2px}.at-stat-body{position:absolute;bottom:calc(100% + 6px);left:0;width:min(410px,100%);box-sizing:border-box;padding:18px;border:1px solid var(--l);border-radius:12px;background:var(--s);color:var(--i);box-shadow:0 12px 36px #0004;max-height:min(60vh,480px);overflow:auto;overflow-wrap:anywhere}
-.at-stat-card:nth-child(2)>.at-stat-body{left:50%;transform:translateX(-50%)}.at-stat-card:last-child>.at-stat-body{left:auto;right:0}
+
 .at-stat-body h3{font-size:13px;font-weight:600;margin:0 0 16px}.at-stat-body .at-facts{font-size:12px;margin-bottom:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.at-stat-body dd{text-align:right;font-variant-numeric:tabular-nums}.at-stat-body .at-note{margin:12px 0 0}.at-token-facts h3{font-size:12px;margin-top:18px}.at-context-progress{display:block;width:100%;height:6px;margin:0 0 18px;accent-color:var(--a)}
 @media(max-width:680px){.at-stats-bar{gap:2px;padding:4px 8px;font-size:11px}.at-stat-summary{padding:4px 6px;min-height:28px}.at-stat-body{padding:14px;max-height:55vh}.at-footer{flex-wrap:wrap}}
 
@@ -163,3 +163,8 @@ html,body,#app{height:100%;min-height:0;margin:0}
 
 /* 更新控件放在已有来源弹层中，不增加常驻页头高度。 */
 .at-update-version{font-size:11px;color:var(--m);margin:8px 0}.at-update-result{font-size:11px;line-height:1.5;white-space:normal}.at-update-command{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0;user-select:text}.at-update-command[hidden]{display:none}
+
+.at-update-button{flex:none;color:var(--m)}.at-update-button.is-available{color:var(--i)}.at-install-update{color:var(--i)}.at-context-ring{flex:none}
+
+/* 每个统计弹层以自身按钮为锚点，脚本仅修正可见边界。 */
+.at-stat-card{position:relative}.at-stat-body{width:min(410px,calc(100vw - 16px));right:auto;transform:none}

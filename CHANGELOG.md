@@ -2,6 +2,17 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 0.1.7
+
+- 入口与标题改为“Agent 执行轨迹”。底部上下文环图按实际比例绘制，缺失时不伪造进度；回合统计使用仪表盘图标，显示模型请求次数与明确标注的回合输出均速。
+- 修复统计弹层按整个栏定位导致偏离按钮的问题：按对应按钮锚定，随侧栏宽度变化重新计算，并约束可见边界。
+- 移除常驻状态栏中的“每秒检查、固定阅读位置”等实现性说明。
+- 新增独立线条更新图标；面板打开时检查一次版本，有新版本时图标呈蓝色。点击查看版本并直接更新，维护写工具仅对已绑定面板开放。
+- 更新复用SHA256验证与安装器，短时更新进程不持有MCP父进程的管道；面板显示成功/失败，保留终端更新作为兼容入口，不自动重启桌面。
+- MacBook Pro原生使用由用户后续测试，本版仍标待测。退出重开问题等待受控A/B，不宣称已修复。
+
+English: proportional context ring, gauge-style session statistics, Agent trace naming and explicit in-panel self-update with a blue new-version indicator. macOS native validation remains pending.
+
 ## 未发布 / Unreleased
 
 - 安装说明统一为git clone → cd仓库根目录 → node scripts/install.mjs；已有源码的更新明确先pull再安装，旧版迁移说明放在固定更新命令之前，补充两类MODULE_NOT_FOUND的处理。

@@ -1,7 +1,7 @@
 import { VERSION } from "../core/version.js";
 import { App, PostMessageTransport, applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from "@modelcontextprotocol/ext-apps";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO, UpdateInfoDTO } from "../core/contracts.js";
+import type { BootstrapDTO, SessionSummary, TimelineDTO, TraceClient, TraceDetailDTO, UpdateInfoDTO, UpdateJobDTO } from "../core/contracts.js";
 
 function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredContent?: unknown }): T {
   if (result.isError) {
@@ -103,6 +103,8 @@ export class NativeTraceClient implements TraceClient {
   readDetail(sessionId: string, eventId: string): Promise<TraceDetailDTO> {
     return this.call("trace_detail", { sessionId, eventId });
   }
+  startUpdate(version: string): Promise<UpdateJobDTO> { return this.call("trace_install_update", { value: version }); }
+  updateStatus(id: string): Promise<UpdateJobDTO> { return this.call("trace_update_status", { value: id }); }
   checkUpdate(): Promise<UpdateInfoDTO> { return this.call("trace_check_update", {}); }
   dispose(): void {
     if (!this.disposed) {

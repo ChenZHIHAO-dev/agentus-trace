@@ -15,7 +15,7 @@ const ui = await build({
 });
 const css = await readFile(path.join(root, "src/ui/styles.css"), "utf8");
 const script = ui.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="' + ("data:image/svg+xml," + encodeURIComponent(logo)) + '"><title>Agentus Trace · 执行轨迹</title><style>' +
+const html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="' + ("data:image/svg+xml," + encodeURIComponent(logo)) + '"><title>Agentus Trace · Agent 执行轨迹</title><style>' +
   css.replace(/<\/style/gi, "<\\/style") + '</style></head><body><main id="app"></main><script>' + script + '</script></body></html>';
 await writeFile(path.join(root, "dist/viewer.html"), html, "utf8");
 const server = await build({

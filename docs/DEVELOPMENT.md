@@ -117,7 +117,7 @@ Windows Desktop 26.1120.6357.0（runtime 0.171.0-alpha.13.2）中，“新建标
 
 ## 更新器与版本检查
 
-`src/updates/releases.ts` 读取固定仓库的发布元数据；`install-update.ts` 负责有限下载、SHA256、受限路径解压及复用安装器；`cli.ts` 是命令入口。前端通过只读 `trace_check_update` 查询，不在MCP中安装或执行shell。普通轨迹刷新不检查版本。
+`src/updates/releases.ts` 读取固定仓库的发布元数据；`install-update.ts` 负责有限下载、SHA256、受限路径解压及复用安装器；`cli.ts` 是命令入口。前端通过只读 `trace_check_update` 查询；0.1.7新增app-only维护写工具 `trace_install_update`，仅用户点击后启动固定路径的一次性更新器。`trace_update_status`读取结果。参数只有已绑定令牌及发布版本，不接收命令或文件路径，不经过shell。更新进程独立、无父进程管道，不阻止MCP退出。面板打开时检查一次版本，普通轨迹刷新不检查版本。
 
 构建生成独立 `dist/update.mjs`，fflate解压实现只打包进更新器。安装验证通过后将它复制到 `CODEX_HOME/agentus-trace/update.mjs`。以后即使删除下载目录也能更新。更新器临时解压发行包，调用包内 `scripts/install.mjs`，成功或失败均清理自有临时目录，不生成备份、常驻服务，不停止桌面或Agent。
 

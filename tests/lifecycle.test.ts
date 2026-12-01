@@ -125,3 +125,19 @@ test("真实stdio服务在大日志读取中收到EOF后及时自然退出", { t
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("维护写工具仍验证面板绑定，不允许未绑定安装", async () => {
+  const { createTraceServer } = await import("../src/host/codex/mcp-server.js");
+  const { DemoReader } = await import("../src/demo.js");
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const server = createTraceServer(new DemoReader(), "<html></html>");
+  const client = new Client({ name: "synthetic-update-host", version: "1" });
+  const [left, right] = InMemoryTransport.createLinkedPair(); await server.connect(right); await client.connect(left);
+  try {
+    const tools = await client.listTools(); const install = tools.tools.find(tool => tool.name === "trace_install_update");
+    assert.equal(install?.annotations?.readOnlyHint, false); assert.deepEqual(install?._meta?.ui, { visibility: ["app"] });
+    const result = await client.callTool({ name: "trace_install_update", arguments: { token: "foreign", value: "99.0.0" } });
+    assert.equal(result.isError, true);
+  } finally { await client.close(); await server.close(); }
+});

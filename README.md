@@ -6,7 +6,7 @@
 
 **在当前 Codex 聊天中，读懂 Agent 做了什么，以及结果有哪些依据。**
 
-Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右侧打开“执行轨迹”，由桌面启动插件服务；日常无需另开软件、保留终端窗口或运行 npm 命令。无需额外模型 API Key。
+Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右侧打开“Agent 执行轨迹”，由桌面启动插件服务；日常无需另开软件、保留终端窗口或运行 npm 命令。无需额外模型 API Key。
 
 ![构建检查](https://github.com/ChenZHIHAO-dev/agentus-trace/actions/workflows/check.yml/badge.svg)
 
@@ -57,15 +57,15 @@ GitHub 的 Code → Download ZIP，以及 Release 自动生成的 `Source code (
 ### 方法二：下载 Release 插件包安装
 
 1. 在 [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases) 选择版本，注意是否为预发布。
-2. 下载附件 **`agentus-trace-<版本>.zip`**，例如 `agentus-trace-0.1.6.zip`。它是已构建的插件包；`Source code` 附件按方法一使用。
-3. 解压 ZIP。解压后应得到一个文件夹，例如 `agentus-trace-0.1.6`；不要在压缩包预览窗口中运行命令。
+2. 下载附件 **`agentus-trace-<版本>.zip`**，例如 `agentus-trace-0.1.7.zip`。它是已构建的插件包；`Source code` 附件按方法一使用。
+3. 解压 ZIP。解压后应得到一个文件夹，例如 `agentus-trace-0.1.7`；不要在压缩包预览窗口中运行命令。
 4. 打开 PowerShell（macOS 打开终端），先进入这个**解压后的文件夹**。把下面路径改成你电脑上的实际路径：
 
 ~~~powershell
-cd "D:\Downloads\agentus-trace-0.1.6"
+cd "D:\Downloads\agentus-trace-0.1.7"
 ~~~
 
-macOS 示例：`cd "$HOME/Downloads/agentus-trace-0.1.6"`。进入后应能直接看到 `scripts` 和 `dist`；若外面还套了一层同名目录，再进入内层。
+macOS 示例：`cd "$HOME/Downloads/agentus-trace-0.1.7"`。进入后应能直接看到 `scripts` 和 `dist`；若外面还套了一层同名目录，再进入内层。
 
 5. **然后单独运行安装命令：**
 
@@ -87,7 +87,7 @@ https://github.com/ChenZHIHAO-dev/agentus-trace
 0.1.5+先解压，再cd进入解压后的内层目录（直接含scripts、dist），然后运行node scripts/install.mjs，安装器会检测Codex CLI并自动安装、验证。没有可用预构建包时克隆源码，cd进入仓库根目录，然后运行node scripts/install.mjs，由安装器完成依赖和构建；已在仓库根目录时不要再加一层agentus-trace/。
 使用安装器默认的固定用户安装目录，不需要手工修改系统PATH或PowerShell执行策略。缺少依赖或安装报错时说明具体失败阶段和原因，不把“仅准备”或“注册完成”当作完整成功。
 看到“[安装并验证成功]”后，报告版本、固定安装源、运行缓存和验证结果。0.1.5+安装源已与下载目录分离；Node和固定安装目录需保留，开发源码是否保留由我决定。
-不要自动退出桌面或停止现有Agent任务。告诉我在Codex中打开“执行轨迹”的入口，并区分独立协议验证与实际桌面入口确认。
+不要自动退出桌面或停止现有Agent任务。告诉我在Codex中打开“Agent 执行轨迹”的入口，并区分独立协议验证与实际桌面入口确认。
 ~~~
 
 ### 确认安装成功并在 Codex 中打开
@@ -104,7 +104,7 @@ https://github.com/ChenZHIHAO-dev/agentus-trace
 
 首次安装后，待正在运行的任务完成，再完整退出并重新打开桌面；Windows 等主进程退出后再重开：
 
-**目标 Codex 聊天 → 右侧新建标签页（＋）→「打开」旁的「⋯」→「执行轨迹」。**
+**目标 Codex 聊天 → 右侧新建标签页（＋）→「打开」旁的「⋯」→「Agent 执行轨迹」。**
 
 ![新建标签页中的执行轨迹入口](docs/media/native-entry-menu.png)
 
@@ -154,7 +154,7 @@ node "$HOME/.codex/agentus-trace/update.mjs"
 
 它查询本仓库最新已发布版本（包含预发布），下载插件ZIP、验证SHA256，再安装并验证。没有新版本时直接结束。只检查不安装，在命令末尾加 `--check`。自定义 `CODEX_HOME` 请使用安装器打印的实际命令。
 
-面板点 **“已绑定” → “检查更新”**，查看面板/服务的实际版本并复制更新命令。检查只在点击后访问GitHub，不发送聊天数据，不自动安装或重启桌面。
+0.1.7+面板右上角有线条更新图标，打开时检查一次版本；有新版本时变蓝。点击图标查看当前版本，再点“更新到v…”直接安装并查看结果。需要时宿主可能请求维护操作许可。更新不重启桌面；原终端命令仍可使用。0.1.6须先通过终端升级一次，之后即可使用按钮。
 
 出现 `Cannot find module ...update.mjs` 时，先确认已完成新版安装；自定义CODEX_HOME时使用安装器打印的实际命令。PowerShell路径使用单个反斜杠 `\`，不必写成 `\\`。
 
