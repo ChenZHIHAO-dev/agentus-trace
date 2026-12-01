@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TraceEventDTO } from "../src/core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS } from "../src/ui/view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds } from "../src/ui/view-model.js";
 
 function event(id: number, patch: Partial<TraceEventDTO> = {}): TraceEventDTO {
   return { id: String(id), sessionId: "synthetic-session", turnId: "turn-1", kind: "tool", title: "读取说明文件", preview: "读取合成项目文档", timestamp: new Date(id * 1000).toISOString(), status: "recorded", actor: "agent-a", rawRefs: [], ...patch };
@@ -85,4 +85,14 @@ test("overview separates input/model/tools without assigning fake thinking durat
   assert.equal(overviewItems(records, "call").length, 4);
   assert.ok(overviewItems(records, "turn").every(item => item.left >= 0 && item.left + item.width <= 100));
   assert.deepEqual(overviewItems([], "time"), []);
+});
+
+test("框选区间支持反向、跨三轨与时长重叠，未命中不选中", () => {
+  const items = overviewItems([event(1, { kind: "user" }), event(2, { kind: "assistant" }), event(3), event(4)], "call");
+  assert.deepEqual(rangeEventIds(items, 10, 55), ["1", "2", "3"]);
+  assert.deepEqual(rangeEventIds(items, 55, 10), ["1", "2", "3"]);
+  assert.deepEqual(rangeEventIds(items, 99, 100), []);
+  assert.deepEqual(rangeEventIds(items, NaN, 10), []);
+  const time = overviewItems([event(1, { durationMs: 3000 }), event(2, { kind: "user" })], "time");
+  assert.deepEqual(rangeEventIds(time, 50, 60), ["1"]);
 });

@@ -1,4 +1,4 @@
-import type { SessionSummary, TimelineDTO, TraceDetailDTO, TraceEventDTO, TraceKind, TraceStatus } from "./core/contracts.js";
+import type { SessionSummary, TimelineDTO, TraceDetailDTO, TraceEventDTO, TraceKind, TraceStatus, TraceMetricsDTO } from "./core/contracts.js";
 
 const base = Date.parse("2026-11-30T06:32:00Z");
 const session: SessionSummary = {
@@ -14,6 +14,10 @@ function step(index: number, kind: TraceKind, title: string, preview: string, st
     input, output, raw: [{ type: "synthetic_demo", note: "此数据由项目人工构造，不是真实会话。", index }],
   };
 }
+const totalTokens = { inputTokens: 51000, cachedInputTokens: 42000, outputTokens: 2800, reasoningOutputTokens: 620, totalTokens: 53800 };
+const lastTokens = { inputTokens: 26000, cachedInputTokens: 22000, outputTokens: 2500, reasoningOutputTokens: 500, totalTokens: 28500 };
+const timing = { turnId: "demo-turn", durationMs: 14000, timeToFirstTokenMs: 800, outputTokens: 2800, averageOutputTokensPerSecond: 200 };
+const metrics: TraceMetricsDTO = { totalSource: "request", lastRequestSource: "request", total: totalTokens, lastRequest: lastTokens, currentTurn: totalTokens, contextTokens: 28500, contextWindow: 128000, lastCompletedTurn: timing };
 const details: TraceDetailDTO[] = [
   step(1, "user", "用户提问", "搜索框会发送两次相同请求。请找出原因、修复，并运行相关测试。", 0),
   step(2, "assistant", "Agent", "我会先定位请求触发点，同时让子任务检查现有测试。", 800),
@@ -41,8 +45,11 @@ const details: TraceDetailDTO[] = [
   step(11, "tool", "检查文件修改", "git diff --check", 8500, 420,
     { status: "succeeded", toolName: "exec_command", callId: "demo-diff" },
     { cmd: "git diff --check" }, "exit_code: 0"),
+  step(13, "context", "模型请求用量", "输入25000，输出300", 1200, undefined, { tokens: { inputTokens: 25000, cachedInputTokens: 20000, outputTokens: 300, reasoningOutputTokens: 120, totalTokens: 25300 }, tokenScope: "request", responseId: "synthetic-response-1" }),
+  step(14, "context", "模型请求用量", "输入26000，输出2500", 12500, undefined, { tokens: lastTokens, tokenScope: "request", responseId: "synthetic-response-2" }),
+  step(15, "system", "回合结束", "合成回合，含工具和等待的平均输出速率200 tok/s", 14000, undefined, { tokens: totalTokens, tokenScope: "turn", timing }),
   step(12, "assistant", "Agent 回答", "已删除重复请求入口，6 项相关测试通过。修改集中在搜索组件和对应测试。", 13000),
-];
+ ].sort((a, b) => Date.parse(a.event.timestamp) - Date.parse(b.event.timestamp));
 
 /** 演示数据与真实日志完全分开，截图和公开测试只使用这组记录。 */
 export class DemoReader {
@@ -54,7 +61,7 @@ export class DemoReader {
     const start = Math.max(0, end - limit);
     return { session: id === session.id ? session : { ...session, id, title: "测试子任务", parentId: session.id },
       events: events.slice(start, end), total: events.length, hasMore: start > 0, nextBefore: start > 0 ? start : undefined,
-      revision: 1, generation: 1, diagnostics: ["合成演示数据；不会读取电脑上的真实会话。"] };
+      revision: 1, generation: 1, metrics: id === session.id ? metrics : undefined, diagnostics: ["合成演示数据；不会读取电脑上的真实会话。"] };
   }
   async readDetail(_id: string, eventId: string): Promise<TraceDetailDTO> {
     const detail = details.find(item => item.event.id === eventId);

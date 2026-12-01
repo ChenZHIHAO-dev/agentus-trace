@@ -1,5 +1,6 @@
-import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind } from "../core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS } from "./view-model.js";
+import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO } from "../core/contracts.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds } from "./view-model.js";
+import { formatTokens, percent, selectedRequestTokens } from "../core/metrics.js";
 import type { KindFilter, OverviewLayout } from "./view-model.js";
 
 interface ReadingState {
@@ -25,6 +26,8 @@ interface ReadingState {
   loaded: boolean;
   observedAt?: number;
   selectedId?: string;
+  range?: { ids: string[]; from: number; to: number; layout: OverviewLayout };
+  metrics?: TraceMetricsDTO;
 }
 
 const KIND_LABELS: Record<TraceKind, string> = {
@@ -95,6 +98,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   let detailSerial = 0;
   const details = new Map<string, TraceDetailDTO>();
   const detailErrors = new Map<string, string>();
+  let overviewDrag: { pointerId: number; start: number; end: number; x: number; moved: boolean; epoch: number; clickedId?: string; items: ReturnType<typeof overviewItems>; previous?: ReadingState["range"] } | undefined;
+  let suppressOverviewClick = false;
   let queryTimer: ReturnType<typeof setTimeout> | undefined;
 
   root.classList.add("at-root");
@@ -126,7 +131,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   layouts.setAttribute("aria-label", "概览排列方式");
   const layoutButtons = new Map<OverviewLayout, HTMLButtonElement>();
   for (const [value, label, shape] of [["time", "时间", "clock"], ["turn", "轮次", "columns"], ["call", "调用", "list"]] as const) {
-    const button = action(label, () => { const state = current(); if (state) { state.layout = value; renderOverview(); updateChrome(); } }, "at-toolbar-button");
+    const button = action(label, () => { const state = current(); if (state) { state.layout = value; state.range = undefined; renderContent(); updateChrome(); } }, "at-toolbar-button");
     button.prepend(icon(shape)); layouts.append(button); layoutButtons.set(value, button);
   }
   const viewButton = action("参与者", () => { const state = current(); if (state) { state.view = state.view === "parallel" ? "ledger" : "parallel"; renderContent(); } }, "at-toolbar-button at-view-button");
@@ -155,6 +160,13 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   filter.addEventListener("change", () => { const state = current(); if (state) { state.filter = filter.value as KindFilter; state.follow = false; state.scrollTop = 0; renderContent(); } });
   toolbar.append(layouts, viewButton, foldButton, searchWrap, filter);
   const overview = element("section", "at-overview"); overview.setAttribute("aria-label", "输入、模型、工具轨迹概览");
+  overview.tabIndex = 0;
+  overview.addEventListener("pointerdown", startRange);
+  overview.addEventListener("pointermove", moveRange);
+  overview.addEventListener("pointerup", finishRange);
+  overview.addEventListener("pointercancel", cancelRange);
+  overview.addEventListener("lostpointercapture", cancelRange);
+  root.addEventListener("keydown", onRangeKey);
   const banner = element("div", "at-banner"); banner.hidden = true; banner.setAttribute("role", "status");
   const status = element("div", "at-statusbar");
   const statusText = element("span", "at-status-text"), statusTime = element("span", "at-status-time");
@@ -168,7 +180,10 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   workspace.append(viewport, inspector);
   const footer = element("footer", "at-footer");
   footer.append(element("span", "", "只读本地记录"), element("span", "", "轮次按当前窗口编号 · 公开推理摘要仅展示已保存内容"));
-  shell.append(header, source, toolbar, overview, banner, status, workspace, footer);
+  const metricsPanel = element("details", "at-metrics-panel");
+  const metricsSummary = element("summary", "at-metrics-summary"), metricsBody = element("div", "at-metrics-body");
+  metricsPanel.append(metricsSummary, metricsBody);
+  shell.append(header, source, toolbar, overview, banner, status, workspace, metricsPanel, footer);
   root.replaceChildren(shell);
 
   function current(): ReadingState | undefined { return states.get(activeId); }
@@ -207,6 +222,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     statusTime.textContent = state?.observedAt ? `读取于 ${clock(state.observedAt)}` : "";
     viewport.setAttribute("aria-busy", String(timelinePending.has(epoch)));
     const earlier = content.querySelector<HTMLButtonElement>(".at-earlier"); if (earlier) earlier.disabled = timelinePending.has(epoch);
+    renderMetrics();
     const turns = state ? groupTurns(state.events) : [];
     foldButton.lastChild!.textContent = turns.length && turns.every(turn => state?.collapsed.has(turn.id)) ? "展开轮次" : "折叠轮次";
   }
@@ -272,14 +288,14 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   async function loadTimeline(edge: "latest" | "older", explicit = false): Promise<void> {
     const state = current();
-    if (disposed || !state || document.hidden || (!explicit && state.paused) || timelinePending.has(epoch)) return;
+    if (disposed || !state || overviewDrag || document.hidden || (!explicit && state.paused) || timelinePending.has(epoch)) return;
     // 捕获发起请求时的聊天版本；切换后的迟到响应不能写入另一聊天。
     const token = epoch, id = activeId;
     timelinePending.add(token);
     updateChrome();
     try {
       const data = await client.readTimeline(id, edge === "older" ? state.nextBefore : undefined, edge === "older" ? 80 : 100);
-      if (disposed || token !== epoch || document.hidden) return;
+      if (disposed || token !== epoch || document.hidden || overviewDrag) return;
       if (data.session.id !== id) throw new Error("返回记录与当前聊天不匹配，已停止展示。");
       const transition = reconcileTimelineWindow(state, data, edge);
       if (transition.sourceChanged) {
@@ -295,6 +311,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         state.diagnostics = [];
         state.collapsed.clear();
         state.selectedId = undefined;
+        state.range = undefined;
+        state.metrics = undefined;
         state.scrollTop = 0;
         invalidateSessionDetails(id);
         renderContent();
@@ -310,6 +328,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       }
       state.generation = data.generation;
       state.session = data.session;
+      state.metrics = data.metrics;
       state.total = data.total;
       state.observedAt = Date.now();
       clearError();
@@ -322,6 +341,10 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         } else {
           const updates = new Map(data.events.map(event => [event.id, event]));
           state.events = state.events.map(event => updates.get(event.id) ?? event);
+        }
+        if (state.range) {
+          state.range.ids = state.range.ids.filter(id => state.events.some(event => event.id === id));
+          if (!state.range.ids.length) state.range = undefined;
         }
         state.revision = data.revision;
         state.diagnostics = data.diagnostics;
@@ -336,23 +359,126 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
   }
 
+  function rate(value: number | undefined): string { return value === undefined ? "未记录" : value.toFixed(2) + " tok/s"; }
+  function usageFacts(title: string, usage: TokenUsageDTO | undefined): HTMLElement {
+    const box = element("section", "at-token-facts"); box.append(element("h3", "", title));
+    const list = element("dl", "at-facts");
+    for (const [label, value] of [["输入", usage?.inputTokens], ["缓存读取（输入子集）", usage?.cachedInputTokens], ["缓存写入（输入子集）", usage?.cacheWriteInputTokens], ["输出", usage?.outputTokens], ["推理（输出子集）", usage?.reasoningOutputTokens], ["总计", usage?.totalTokens]] as const) list.append(element("dt", "", label), element("dd", "", formatTokens(value)));
+    box.append(list); return box;
+  }
+  function renderMetrics(): void {
+    const m = current()?.metrics, t = m?.lastCompletedTurn;
+    metricsSummary.textContent = "Token累计 " + formatTokens(m?.total?.totalTokens) + " · 输出 " + formatTokens(m?.total?.outputTokens) + " · 缓存命中 " + percent(m?.total?.cachedInputTokens, m?.total?.inputTokens) + " · 上下文 " + percent(m?.contextTokens, m?.contextWindow) + " · 回合均速 " + rate(t?.averageOutputTokensPerSecond);
+    metricsBody.replaceChildren(usageFacts("会话累计（最新快照，不叠加快照）", m?.total), usageFacts(m?.lastRequestSource === "request" ? "最近一次请求" : "最近用量快照", m?.lastRequest));
+    const timing = element("section", "at-token-facts"); timing.append(element("h3", "", "上下文与最近完成回合"));
+    const facts = element("dl", "at-facts");
+    for (const [label, value] of [["上下文已用", formatTokens(m?.contextTokens)], ["上下文上限", formatTokens(m?.contextWindow)], ["回合耗时", formatDuration(t?.durationMs)], ["首Token延迟（回合）", formatDuration(t?.timeToFirstTokenMs)], ["回合输出", formatTokens(t?.outputTokens)], ["平均输出速率", rate(t?.averageOutputTokensPerSecond)], ["纯生成吞吐", "未记录"]] as const) facts.append(element("dt", "", label), element("dd", "", value));
+    timing.append(facts); metricsBody.append(timing, element("p", "at-metrics-note", "回合均速 = 该轮输出Token ÷ 回合总秒数，含工具与等待。普通日志未保存纯生成耗时，不能用回合耗时减首Token延迟代替。上下文与用量均按已保存快照显示；未记录不等于0。"));
+  }
+  function clearRange(): void {
+    const state = current(); if (!state) return;
+    state.range = undefined; renderContent();
+  }
+  function onRangeKey(event: KeyboardEvent): void { if (event.key === "Escape" && (current()?.range || overviewDrag)) { cancelRange(); clearRange(); } }
+  function position(event: PointerEvent): number {
+    const rect = overview.querySelector(".at-overview-track")?.getBoundingClientRect();
+    return rect?.width ? Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)) : 0;
+  }
+  function startRange(event: PointerEvent): void {
+    if (event.button !== 0 || !current()?.loaded || !(event.target instanceof Element) || !event.target.closest(".at-overview-track")) return;
+    const state = current()!;
+    overviewDrag = { pointerId: event.pointerId, start: position(event), end: position(event), x: event.clientX, moved: false, epoch, clickedId: event.target.closest<HTMLElement>("[data-event-id]")?.dataset.eventId, items: overviewItems(state.events, state.layout), previous: state.range };
+    overview.focus({ preventScroll: true });
+    overview.setPointerCapture(event.pointerId);
+  }
+  function moveRange(event: PointerEvent): void {
+    const drag = overviewDrag, state = current(); if (!drag || !state || drag.pointerId !== event.pointerId) return;
+    if (Math.abs(event.clientX - drag.x) < 4 && !drag.moved) return;
+    drag.moved = true; drag.end = position(event); state.follow = false;
+    state.range = { ids: rangeEventIds(drag.items, drag.start, drag.end), from: Math.min(drag.start, drag.end), to: Math.max(drag.start, drag.end), layout: state.layout };
+    paintRange(); event.preventDefault();
+  }
+  function finishRange(event: PointerEvent): void {
+    const drag = overviewDrag; if (!drag || drag.pointerId !== event.pointerId) return;
+    overviewDrag = undefined;
+    if (overview.hasPointerCapture(event.pointerId)) overview.releasePointerCapture(event.pointerId);
+    // 指针捕获会把click重定向到父容器；无拖动时显式保持原有单点选择。
+    if (!drag.moved) {
+      const event = current()?.events.find(item => item.id === drag.clickedId);
+      if (event && drag.epoch === epoch) selectEvent(event, true);
+      return;
+    }
+    suppressOverviewClick = true; setTimeout(() => { suppressOverviewClick = false; }, 0);
+    const state = current(); if (!state || drag.epoch !== epoch) return;
+    state.selectedId = undefined;
+    if (!state.range?.ids.length) state.range = undefined;
+    if (state.range) for (const event of state.events) if (state.range.ids.includes(event.id)) state.collapsed.delete(event.turnId || "__unscoped__");
+    renderContent();
+    if (state.range) content.querySelector<HTMLElement>(".is-in-range")?.scrollIntoView({ block: "nearest" });
+  }
+  function cancelRange(): void {
+    const drag = overviewDrag; if (!drag) return;
+    overviewDrag = undefined;
+    if (overview.hasPointerCapture(drag.pointerId)) overview.releasePointerCapture(drag.pointerId);
+    if (current() && drag.epoch === epoch) current()!.range = drag.previous;
+    paintRange();
+  }
+  function paintRange(): void {
+    const state = current(), ids = new Set(state?.range?.ids ?? []);
+    for (const node of [...overview.querySelectorAll<HTMLElement>("[data-event-id]"), ...content.querySelectorAll<HTMLElement>("[data-event-id]")]) {
+      node.classList.toggle("is-in-range", ids.has(node.dataset.eventId!));
+      node.classList.toggle("is-outside-range", ids.size > 0 && !ids.has(node.dataset.eventId!));
+    }
+    overview.querySelector(".at-range-band")?.remove();
+    const plot = overview.querySelector<HTMLElement>(".at-overview-plot"), track = overview.querySelector<HTMLElement>(".at-overview-track"), range = state?.range;
+    if (plot && track && range && range.layout === state?.layout) {
+      const band = element("div", "at-range-band"), rect = track.getBoundingClientRect(), parent = plot.getBoundingClientRect();
+      band.style.left = (rect.left - parent.left + rect.width * range.from / 100) + "px";
+      band.style.width = Math.max(1, rect.width * (range.to - range.from) / 100) + "px";
+      plot.append(band);
+    }
+  }
+  function renderRangeInspector(state: ReadingState): void {
+    const events = state.events.filter(event => state.range!.ids.includes(event.id));
+    const header = element("header", "at-inspector-header");
+    header.append(element("strong", "", "框选 " + events.length + " 条记录"), action("清除", clearRange, "at-button")); inspector.append(header);
+    const body = element("div", "at-inspector-body");
+    const counts = events.reduce<Record<string, number>>((all, event) => { const name = KIND_LABELS[event.kind]; all[name] = (all[name] || 0) + 1; return all; }, {});
+    body.append(element("p", "at-note", Object.entries(counts).map(([name, n]) => name + " " + n).join(" · ")));
+    const sum = selectedRequestTokens(events);
+    body.append(usageFacts("框选中的明确请求用量（" + sum.requests + "次请求）", sum.usage), element("p", "at-note", "只累加明确请求记录，累计快照与整轮用量不重复计数；没有对应请求记录的消息不会猜测Token归属。"));
+    for (const event of events.slice(0, 100)) body.append(action(KIND_LABELS[event.kind] + " · " + (event.toolName || event.preview || event.title).slice(0, 80), () => selectEvent(event), "at-range-item"));
+    if (events.length > 100) body.append(element("p", "at-note", "此处列出前100条，全部选中记录仍在左侧高亮。"));
+    inspector.append(body);
+  }
+
   function renderOverview(): void {
     const state = current(); overview.replaceChildren();
     if (!state?.loaded || !state.events.length) { overview.append(element("p", "at-overview-empty", "记录载入后显示输入、模型与工具的轨迹概览")); return; }
     const items = overviewItems(state.events, state.layout);
+    const plot = element("div", "at-overview-plot");
+    overview.append(plot);
     for (const [kind, label] of [["input", "输入"], ["model", "模型"], ["tool", "工具"]] as const) {
       const lane = element("div", "at-overview-lane"); lane.append(element("span", "at-overview-label", label));
       const track = element("div", "at-overview-track");
       for (const item of items.filter(item => item.lane === kind)) {
-        const bar = action("", () => selectEvent(item.event, true), `at-overview-mark at-overview-${kind}${item.point ? " is-point" : ""}${state.selectedId === item.event.id ? " is-selected" : ""}${item.event.status === "failed" ? " is-failed" : ""}`);
+        const bar = action("", () => { if (!suppressOverviewClick) selectEvent(item.event, true); }, `at-overview-mark at-overview-${kind}${item.point ? " is-point" : ""}${state.selectedId === item.event.id ? " is-selected" : ""}${item.event.status === "failed" ? " is-failed" : ""}`);
         bar.style.left = `${item.left}%`; if (!item.point) bar.style.width = `${Math.max(0, item.width)}%`;
         bar.title = `${KIND_LABELS[item.event.kind]}：${item.event.toolName || item.event.title}\n${item.event.preview.slice(0, 120)}\n${clock(item.event.timestamp)} · ${formatDuration(eventSpan(item.event)?.durationMs)}`;
         bar.setAttribute("aria-label", bar.title); bar.dataset.eventId = item.event.id; track.append(bar);
       }
-      lane.append(track); overview.append(lane);
+      lane.append(track); plot.append(lane);
     }
     const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按当前窗口中的轮次均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
-    overview.append(element("div", "at-overview-caption", label));
+    const caption = element("div", "at-overview-caption", label + "；拖动框选多条记录");
+    overview.append(caption);
+    if (state.range) {
+      const selected = state.events.filter(event => state.range!.ids.includes(event.id));
+      const summary = element("div", "at-range-summary");
+      summary.append(element("span", "", "已选 " + selected.length + " 条（当前已加载窗口）"), action("清除框选", clearRange, "at-toolbar-button"));
+      overview.append(summary);
+    }
+    paintRange();
   }
 
   function renderContent(prepend = false): void {
@@ -389,6 +515,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       content.append(ledger);
     }
     renderInspector();
+    paintRange();
     if (state.follow) moveScroll(viewport.scrollHeight);
     else moveScroll(prepend ? oldTop + viewport.scrollHeight - oldHeight : state.scrollTop);
     if (focusedId) [...content.querySelectorAll<HTMLButtonElement>(".at-event-trigger")].find(node => node.dataset.eventId === focusedId)?.focus({ preventScroll: true });
@@ -417,6 +544,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   function selectEvent(event: TraceEventDTO, reveal = false): void {
     const state = current(); if (!state) return;
+    if (reveal || state.range && !state.range.ids.includes(event.id)) state.range = undefined;
     state.follow = false; state.selectedId = event.id; state.tab = "overview";
     state.collapsed.delete(event.turnId || "__unscoped__"); renderContent();
     if (reveal) [...content.querySelectorAll<HTMLElement>(".at-event-trigger")].find(node => node.dataset.eventId === event.id)?.scrollIntoView({ block: "nearest" });
@@ -428,8 +556,11 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   // 检查器只读选中事件的 DTO；原始页是有界投影，缺结果/Schema 时不以摘要冒充。
   function renderInspector(): void {
     const state = current(); const event = state?.events.find(item => item.id === state.selectedId);
-    inspector.hidden = !event; workspace.classList.toggle("has-inspector", Boolean(event));
-    inspector.replaceChildren(); if (!state || !event) return;
+    const hasRange = Boolean(state?.range?.ids.length);
+    inspector.hidden = !event && !hasRange; workspace.classList.toggle("has-inspector", Boolean(event) || hasRange);
+    inspector.replaceChildren();
+    if (state && !event && hasRange) { renderRangeInspector(state); return; }
+    if (!state || !event) return;
     const heading = element("header", "at-inspector-header");
     heading.append(element("span", `at-kind at-kind-${event.kind}`, KIND_LABELS[event.kind]), element("strong", "at-inspector-title", event.toolName || event.title));
     const close = action("", closeInspector, "at-icon-button"); close.append(icon("close")); close.title = "关闭详情"; close.setAttribute("aria-label", "关闭详情"); heading.append(close); inspector.append(heading);
@@ -452,7 +583,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       facts([["聊天 ID", event.sessionId], ["轮次 ID", event.turnId || "未记录"], ["调用 ID", event.callId], ["Agent", event.actor], ["记录类型", event.sourceTypes?.join(" / ") || event.rawRefs.map(ref => ref.recordType).filter((value, i, all) => all.indexOf(value) === i).join(" / ")], ["原始位置", event.rawRefs.map(ref => `第 ${ref.line} 行`).join("、") || "未提供"]]);
     };
     if (state.tab === "timing") {
-      facts([["开始时间", event.timestamp || "未记录"], ["结束时间", event.endTime || "未记录"], ["已记录时长", formatDuration(eventSpan(event)?.durationMs)]]);
+      facts([["开始时间", event.timestamp || "未记录"], ["结束时间", event.endTime || "未记录"], ["已记录时长", formatDuration(eventSpan(event)?.durationMs)], ["首Token延迟（回合）", formatDuration(event.timing?.timeToFirstTokenMs)], ["回合平均输出速率", rate(event.timing?.averageOutputTokensPerSecond)], ["纯生成吞吐", "未记录"]]);
       body.append(element("p", "at-note", "只展示记录中可验证的时间。未知时长保持未知，不把事件间的空隙当作模型思考时间。")); return;
     }
     if (state.tab === "source") { sourceFacts(); return; }
@@ -465,7 +596,9 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
           body.append(action(`查看子 Agent · ${known?.agentName || id.slice(0, 8)}`, () => { explicitChildren.add(id); activate(id); }, "at-button at-child-link"));
         }
       }
-      if (event.usage) body.append(payload("已记录用量", event.usage));
+      if (event.tokens) body.append(usageFacts(event.tokenScope === "turn" ? "本轮已记录用量" : "本请求已记录用量", event.tokens));
+      if (event.timing) facts([["回合平均输出速率", rate(event.timing.averageOutputTokensPerSecond)], ["首Token延迟（回合）", formatDuration(event.timing.timeToFirstTokenMs)]]);
+      if (event.usage) body.append(payload("原始用量字段", event.usage));
       if (detail?.metadata) body.append(payload("记录元数据", detail.metadata));
     }
     if (event.truncated) body.append(element("p", "at-warning", "该记录有截断或省略字段，当前内容并不完整。"));
@@ -647,6 +780,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
 
   return () => {
     disposed = true;
+    overviewDrag = undefined;
+    root.removeEventListener("keydown", onRangeKey);
     epoch++;
     clearInterval(timer);
     if (queryTimer) clearTimeout(queryTimer);

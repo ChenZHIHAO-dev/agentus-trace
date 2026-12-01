@@ -12,7 +12,7 @@ function unwrap<T>(result: { isError?: boolean; content?: unknown; structuredCon
 
 /** 原生模式通过 MCP Apps 宿主桥读数；UI 不读日志路径，也不自行认定当前聊天身份。 */
 export class NativeTraceClient implements TraceClient {
-  private readonly app = new App({ name: "Agentus Trace", version: "0.1.1" });
+  private readonly app = new App({ name: "Agentus Trace", version: "0.1.3" });
   private token = "";
   private initial?: BootstrapDTO;
   private disposed = false;

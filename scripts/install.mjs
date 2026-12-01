@@ -17,7 +17,7 @@ for (const file of ["server.mjs", "viewer.html", "THIRD_PARTY_LICENSES.txt"]) {
   await copyFile(path.join(root, "dist", file), path.join(plugin, "dist", file));
 }
 // 只复制可公开的说明和配图；不递归复制项目，避免带入本地指令或真实会话。
-for (const file of ["LICENSE", "README.md", "README.en.md", "THIRD_PARTY_NOTICES.md", "docs/USAGE.md", "docs/DEVELOPMENT.md", "docs/media/demo-timeline.png", "docs/media/demo-details.png", "docs/media/native-entry-home.png", "docs/media/native-entry-menu.png"]) {
+for (const file of ["LICENSE", "README.md", "README.en.md", "THIRD_PARTY_NOTICES.md", "docs/USAGE.md", "docs/DEVELOPMENT.md", "docs/media/demo-timeline.png", "docs/media/demo-details.png", "docs/media/native-entry-home.png", "docs/media/native-entry-menu.png", "docs/media/demo-selection.png"]) {
   const target = path.join(plugin, file);
   await mkdir(path.dirname(target), { recursive: true });
   await copyFile(path.join(root, file), target);

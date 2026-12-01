@@ -83,7 +83,7 @@ export class TraceService {
     return {
       session: { ...value.summary!, model: value.summary!.model ?? all.findLast(detail => detail.event.model)?.event.model }, events: all.slice(start, end).map(detail => structuredClone(detail.event)),
       total: all.length, hasMore: start > 0, nextBefore: start > 0 ? start : undefined,
-      revision: value.revision, generation: value.cursor.generation, diagnostics: diagnostics.slice(0, 24),
+      revision: value.revision, generation: value.cursor.generation, diagnostics: diagnostics.slice(0, 24), metrics: value.normalizer.getMetrics(),
     };
   }
 

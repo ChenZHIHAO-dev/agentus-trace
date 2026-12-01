@@ -36,7 +36,7 @@ export class ConversationBindings {
 }
 
 export function createTraceServer(reader: TraceReader, html: string): McpServer {
-  const server = new McpServer({ name: "agentus-trace", version: "0.1.1" });
+  const server = new McpServer({ name: "agentus-trace", version: "0.1.3" });
   const bindings = new ConversationBindings();
   const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
   server.registerResource("执行轨迹", VIEW_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({

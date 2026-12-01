@@ -8,6 +8,21 @@ export interface SessionSummary {
   id: string; title: string; cwd: string; model?: string; startedAt: string;
   updatedAt: string; parentId?: string; agentName?: string;
 }
+/** Token计数取自保存记录；缓存/推理是子集，不重复加入总数。 */
+export interface TokenUsageDTO {
+  inputTokens?: number; cachedInputTokens?: number; cacheWriteInputTokens?: number;
+  outputTokens?: number; reasoningOutputTokens?: number; totalTokens?: number;
+}
+export interface TurnTimingDTO {
+  turnId: string; durationMs?: number; timeToFirstTokenMs?: number; outputTokens?: number;
+  /** 含工具/等待的整轮均速，不是纯生成吞吐。 */
+  averageOutputTokensPerSecond?: number;
+}
+export interface TraceMetricsDTO {
+  total?: TokenUsageDTO; lastRequest?: TokenUsageDTO; currentTurn?: TokenUsageDTO;
+  totalSource?: "request" | "snapshot"; lastRequestSource?: "request" | "snapshot";
+  contextTokens?: number; contextWindow?: number; observedAt?: string; lastCompletedTurn?: TurnTimingDTO;
+}
 export interface TraceEventDTO {
   id: string; sessionId: string; turnId: string; kind: TraceKind; title: string;
   preview: string; timestamp: string; endTime?: string; durationMs?: number;
@@ -15,6 +30,7 @@ export interface TraceEventDTO {
   childSessionIds?: string[]; truncated?: boolean; rawRefs: RawReference[];
   /** 仅携带记录中实际存在的字段；model是已保存上下文，不推断请求内容。 */
   channel?: string; model?: string; usage?: Record<string, unknown>; sourceTypes?: string[];
+  tokens?: TokenUsageDTO; tokenScope?: "request" | "turn"; responseId?: string; timing?: TurnTimingDTO;
 }
 /** raw 是省略加密/媒体字段且受预算限制的可读投影，不是完整原始日志副本。 */
 export interface TraceDetailDTO {
@@ -24,7 +40,7 @@ export interface TraceDetailDTO {
 /** revision 随内容更新，generation 随换源变化；nextBefore 是当前保留窗口的页游标。 */
 export interface TimelineDTO {
   session: SessionSummary; events: TraceEventDTO[]; total: number;
-  hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[];
+  hasMore: boolean; nextBefore?: number; revision: number; generation: number; diagnostics: string[]; metrics?: TraceMetricsDTO;
 }
 export interface BootstrapDTO { session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
 /** UI 只通过此接口读数；原生 MCP 和手动 HTTP 预览各自实现，均不经模型刷新。 */

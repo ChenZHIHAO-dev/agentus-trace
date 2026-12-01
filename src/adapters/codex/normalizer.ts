@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import type { TraceDetailDTO, TraceKind, TraceStatus } from "../../core/contracts.ts";
+import type { TraceDetailDTO, TraceKind, TraceStatus, TraceMetricsDTO, TokenUsageDTO } from "../../core/contracts.ts";
+
+import { tokenUsage, turnTiming } from "../../core/metrics.js";
 
 type Row = Record<string, unknown>;
 interface Scope { index: number; id: string; explicit: boolean; ended: boolean; }
-interface Entry { detail: TraceDetailDTO; scope: Scope; forms: Set<string>; text: string; phase: string; lastLine: number; bytes: number; toolKey?: string; itemKeys: Set<string>; itemId?: string; }
+interface Entry { detail: TraceDetailDTO; scope: Scope; forms: Set<string>; text: string; phase: string; lastLine: number; bytes: number; providerTurn?: string; toolKey?: string; itemKeys: Set<string>; itemId?: string; }
 const TEXT_BYTES = 256 * 1024;
 const OPAQUE_KEYS = new Set(["encrypted_content", "encryptedContent", "signature", "thought_signature", "thoughtSignature", "base64", "bytes", "blob"]);
 const OPAQUE_TYPES = new Set(["encrypted_reasoning", "encrypted_content", "input_image", "output_image", "image", "input_audio", "output_audio", "audio", "video"]);
@@ -120,6 +122,11 @@ export class CodexNormalizer {
   private readonly dirty = new Set<Entry>();
   private totalBytes = 0;
   private contextModel = "";
+  private metrics: TraceMetricsDTO = {};
+  private turnTokens = new Map<string, TokenUsageDTO>();
+  private usageRecords = new Map<string, Entry>();
+  private lastUsage?: { fingerprint: string; entry: Entry; scope: Scope };
+  getMetrics(): TraceMetricsDTO { return structuredClone(this.metrics); }
   constructor(private readonly sessionId: string, maxEvents = 3_000) {
     this.maxEvents = Number.isFinite(maxEvents) ? Math.min(10_000, Math.max(1, Math.trunc(maxEvents))) : 3_000;
   }
@@ -140,10 +147,15 @@ export class CodexNormalizer {
       this.note("Foreign thread event retained without merging at line " + line);
       this.add(this.current, "system", "其他线程记录", payload, record, line, recordType, timestamp); return;
     }
+    if (recordType === "token_usage_record" && str(payload.thread_id) && str(payload.thread_id) !== this.sessionId) {
+      this.note("Foreign usage record ignored"); return;
+    }
     const isStart = recordType === "event_msg" && ["task_started", "turn_started"].includes(kind);
     const isUser = kind === "user_message" || (kind === "message" && payload.role === "user");
-    const scope = this.scope(payload, line, isStart, isUser);
+    const providerTurn = str(row(payload.internal_chat_message_metadata_passthrough).turn_id);
+    const scope = this.scope({ ...payload, turn_id: first(payload.turn_id, payload.turnId, providerTurn) }, line, isStart, isUser);
     if (isStart) {
+      this.metrics.currentTurn = undefined;
       this.add(scope, "system", "回合开始", payload, record, line, recordType, timestamp); return;
     }
     if (recordType === "event_msg" && ["task_complete", "turn_complete", "turn_aborted", "turn_cancelled", "task_failed"].includes(kind)) {
@@ -151,6 +163,11 @@ export class CodexNormalizer {
       const entry = this.add(scope, "system", kind.includes("abort") || kind.includes("cancel") ? "回合已中断" : kind.includes("failed") ? "回合失败" : "回合结束", payload, record, line, recordType, timestamp);
       entry.detail.event.status = kind.includes("abort") || kind.includes("cancel") ? "cancelled" : kind.includes("failed") ? "failed" : "recorded";
       entry.detail.event.durationMs = duration(payload);
+      const timing = turnTiming(scope.id, duration(payload), payload.time_to_first_token_ms, this.turnTokens.get(scope.id)?.outputTokens);
+      entry.detail.event.timing = timing;
+      entry.detail.event.tokens = this.turnTokens.get(scope.id);
+      entry.detail.event.tokenScope = "turn";
+      this.metrics.lastCompletedTurn = timing;
       return;
     }
     if (recordType === "session_meta" || recordType === "turn_context") {
@@ -160,10 +177,33 @@ export class CodexNormalizer {
     if (recordType === "compacted" || ["context_compacted", "context_compaction", "compaction", "compacted"].includes(kind)) {
       this.add(scope, "context", "上下文压缩", payload, record, line, recordType, timestamp); return;
     }
-    if (["token_count", "token_usage", "context_usage"].includes(kind)) {
-      const usage = payload.info ?? payload.usage ?? payload;
-      const entry = this.add(scope, "context", "用量记录", usage, record, line, recordType, timestamp);
-      entry.detail.event.usage = project(row(usage)).value as Row;
+    if (recordType === "token_usage_record" || ["token_count", "token_usage", "context_usage"].includes(kind)) {
+      if (str(payload.thread_id) && str(payload.thread_id) !== this.sessionId) { this.note("Foreign usage record ignored"); return; }
+      const request = recordType === "token_usage_record";
+      const usage = row(payload.info ?? payload.usage ?? payload);
+      const total = tokenUsage(request ? payload.thread_token_usage : usage.total_token_usage);
+      const last = tokenUsage(request ? payload.usage : usage.last_token_usage);
+      const turn = request ? tokenUsage(payload.turn_token_usage) : undefined;
+      // 有明确请求记录时优先使用它；上下文重估快照不能覆盖真实请求累计/单次统计。
+      if (total && (request || this.metrics.totalSource !== "request")) { this.metrics.total = total; this.metrics.totalSource = request ? "request" : "snapshot"; }
+      if (last && (request || this.metrics.lastRequestSource !== "request")) { this.metrics.lastRequest = last; this.metrics.lastRequestSource = request ? "request" : "snapshot"; }
+      if (turn) { this.metrics.currentTurn = turn; this.turnTokens.set(scope.id, turn); }
+      if (!request && number(usage.model_context_window) !== undefined) this.metrics.contextWindow = number(usage.model_context_window);
+      if (!request && tokenUsage(usage.last_token_usage)?.totalTokens !== undefined) this.metrics.contextTokens = tokenUsage(usage.last_token_usage)!.totalTokens;
+      this.metrics.observedAt = timestamp;
+      const responseId = str(payload.response_id);
+      const fingerprint = createHash("sha256").update(printable(usage)).digest("hex");
+      const previous = request && responseId ? this.usageRecords.get(scope.id + ":" + responseId) : this.lastUsage?.scope === scope && this.lastUsage.fingerprint === fingerprint ? this.lastUsage.entry : undefined;
+      if (previous && this.active.has(previous)) {
+        this.attach(previous, record, line, recordType);
+        if (request) { previous.detail.event.tokens = last; this.setValue(previous, "output", usage); }
+        return;
+      }
+      const entry = this.add(scope, "context", request ? "模型请求用量" : "用量快照", usage, record, line, recordType, timestamp);
+      entry.detail.event.usage = project(usage).value as Row;
+      if (request) { entry.detail.event.tokens = last; entry.detail.event.tokenScope = "request"; entry.detail.event.responseId = responseId || undefined; }
+      if (request && responseId) this.usageRecords.set(scope.id + ":" + responseId, entry);
+      else this.lastUsage = { fingerprint, entry, scope };
       return;
     }
     if (recordType === "event_msg" && ["item_completed", "item_started"].includes(kind)) {
@@ -239,6 +279,9 @@ export class CodexNormalizer {
     }
     while (this.seenLines.size > Math.max(128, this.maxEvents * 4)) this.seenLines.delete(this.seenLines.values().next().value!);
     while (this.turns.size > this.maxEvents) this.turns.delete(this.turns.keys().next().value!);
+    if (this.lastUsage && !this.active.has(this.lastUsage.entry)) this.lastUsage = undefined;
+    while (this.turnTokens.size > this.maxEvents) this.turnTokens.delete(this.turnTokens.keys().next().value!);
+    for (const [id, entry] of this.usageRecords) if (!this.active.has(entry)) this.usageRecords.delete(id);
   }
   // 工具键包含回合 scope，避免不同回合复用 callId 时串结果。
   // 迟到且带 turnId 的记录可回到旧 scope；补齐回合 ID 时不重建已有事件 ID。
@@ -310,13 +353,14 @@ export class CodexNormalizer {
       role = kind === "user_message" || payload.role === "user" ? "user" : kind === "agent_message" || kind === "assistant_message" || payload.role === "assistant" ? "assistant" : payload.role === "system" ? "system" : payload.role === "developer" ? "context" : undefined;
       content = first(payload.message, payload.text) || textContent(payload.content);
     } else if (["reasoning", "agent_reasoning", "reasoning_summary"].includes(kind)) {
-      role = "reasoning"; content = first(payload.text, payload.message) || textContent(payload.summary) || textContent(payload.content);
+      role = "reasoning"; content = first(payload.text, payload.message) || (Array.isArray(payload.summary_text) ? payload.summary_text.filter(x => typeof x === "string").join("\n") : str(payload.summary_text)) || textContent(payload.summary) || textContent(payload.content);
     }
     if (!role) return false;
     if (!content) {
       const e = this.add(scope, role, role === "reasoning" ? "推理文本未提供" : "消息（无可读文本）", {}, source, line, form.split(":")[0]!, timestamp);
       e.detail.event.status = "unknown"; return true;
     }
+    const providerTurn = str(row(row(row(source).payload).internal_chat_message_metadata_passthrough).turn_id);
     const fingerprint = createHash("sha256").update(content).digest("hex");
     const phase = str(payload.phase); const itemId = first(payload.id, payload.item_id);
     const itemKey = scope.index + ":" + role + ":" + itemId;
@@ -324,11 +368,18 @@ export class CodexNormalizer {
     // 先用明确 item ID 找镜像，再做下方的保守文本匹配；不按相似内容合并不同消息。
     let existing = itemId ? this.itemIds.get(itemKey) : undefined;
     // 无显式 item ID 时，只合并临近、文本完全相同且来源互补的镜像；同源重复消息不折叠。
-    existing ??= [...this.entries].reverse().find(e => e.scope === scope && e.detail.event.kind === role && e.text === fingerprint && (!itemId || !e.itemId || itemId === e.itemId) && (!e.phase || !phase || e.phase === phase) && !e.forms.has(representation) && Math.abs(line - e.lastLine) <= 4 && (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000));
+    existing ??= [...this.entries].reverse().find(e => {
+      // provider与界面事件可能使用不同ID；只有明确同轮次、互补来源且完整文本一致才认镜像。
+      const alias = (providerTurn === scope.id || e.providerTurn === scope.id) && [...e.forms].some(f => f.startsWith("response_item:")) !== form.startsWith("response_item");
+      return e.scope === scope && e.detail.event.kind === role && e.text === fingerprint &&
+        (!itemId || !e.itemId || itemId === e.itemId || alias) && (!e.phase || !phase || e.phase === phase) &&
+        !e.forms.has(representation) && Math.abs(line - e.lastLine) <= (alias ? 64 : 4) &&
+        (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000);
+    });
     if (existing) { this.attach(existing, source, line, form.split(":")[0]!); existing.forms.add(representation); if (itemId) { this.itemIds.set(itemKey, existing); existing.itemKeys.add(itemKey); existing.itemId = itemId; } return true; }
     const title = role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : role === "system" ? "系统消息" : role === "context" ? "开发者消息" : "助手回复";
     const e = this.add(scope, role, title, content, source, line, form.split(":")[0]!, timestamp);
-    e.text = fingerprint; e.phase = phase; e.forms.add(representation);
+    e.text = fingerprint; e.phase = phase; e.providerTurn = providerTurn || undefined; e.forms.add(representation);
     if (itemId) { this.itemIds.set(itemKey, e); e.itemKeys.add(itemKey); e.itemId = itemId; }
     return true;
   }
@@ -350,7 +401,17 @@ export class CodexNormalizer {
     const kind = typeName(payload.type);
     if (!["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"].includes(kind)) return false;
     const callId = first(payload.call_id, payload.callId);
-    if (!callId) { this.note("Tool record missing call_id at line " + line); return false; }
+    if (!callId) {
+      // 无call_id不能靠相邻位置配对；显示实际名称与返回，保留未关联标记。
+      if (kind.endsWith("_output") && (payload.id || payload.name)) {
+        const entry = this.add(scope, "tool", str(payload.name) || "未关联工具返回", payload.output, source, line, recordType, timestamp);
+        entry.detail.event.toolName = [str(payload.namespace), str(payload.name)].filter(Boolean).join(".") || "未关联工具返回";
+        entry.detail.event.status = outcome(payload.output, true);
+        entry.detail.metadata = { ...entry.detail.metadata, unpairedResult: true };
+        return true;
+      }
+      this.note("Tool record missing call_id at line " + line); return false;
+    }
     const call = kind === "function_call" || kind === "custom_tool_call";
     const entry = this.tool(scope, callId, str(payload.name), source, line, recordType, timestamp);
     if (call) {

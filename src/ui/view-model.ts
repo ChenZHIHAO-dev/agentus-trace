@@ -131,3 +131,10 @@ export function overviewItems(events: TraceEventDTO[], layout: OverviewLayout): 
     return [{ event, lane, left: (turn + within / group.events.length) / groups.length * 100, width: 90 / groups.length / group.events.length, point: false } as OverviewItem];
   });
 }
+
+/** 水平区间相交；反向拖拽、点和已知区间使用同一投影。 */
+export function rangeEventIds(items: OverviewItem[], from: number, to: number): string[] {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return [];
+  const left = Math.max(0, Math.min(from, to)), right = Math.min(100, Math.max(from, to));
+  return items.filter(item => item.left <= right && item.left + item.width >= left).map(item => item.event.id);
+}

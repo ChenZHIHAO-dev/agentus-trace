@@ -109,3 +109,16 @@ legacy .codex-plugin/plugin.json + .mcp.json使用args ./dist/server.mjs和cwd .
 - [官方legacy加载器](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/codex-mcp/src/plugin_config.rs#L254)：相对cwd基于插件安装根解析。
 
 这些项目拥有自己的客户端与运行时，不能用其tab/路由实现证明Codex允许任意UI注入。Windows当前聊天入口和metadata实传已有确认；A/B切换与完整生命周期仍单独验收。
+
+
+## 0.1.3框选与用量口径
+
+[core/metrics.ts](../src/core/metrics.ts)只处理明确数值，不按字符估Token。token_usage_record的usage/turn_token_usage/thread_token_usage分别为请求、整轮和线程快照；token_count.info提供累计/最近用量与上下文窗口。统计按最新快照覆盖，不能把快照反复相加。对应官方定义见[TokenUsageRecord](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs)。
+
+每会话normalizer保留一份类型化metrics，TimelineDTO透传，因此翻到旧窗口仍显示最新全会话统计。换generation重建normalizer，统计同时清空；外来线程记录在进入scope前拒绝。
+
+TaskComplete的duration_ms与time_to_first_token_ms是回合口径。只有同一轮的明确output_tokens与duration_ms齐全时计算回合均速，含工具/等待；普通日志没有纯生成区间，不能用duration-ttft作替代。
+
+框选在ui/view-model的rangeEventIds按当前投影做区间相交；viewer使用指针捕获，绘制三轨覆盖层并高亮稳定ID，松开后冻结ID集合。拖动时不替换概览，普通追加保留集合；换源清除。清除/布局切换/单点查看与多选汇总分别处理，不为每个选中项批量请求详情。
+
+去重遵守证据边界：同轮次、完整文本一致、互补来源，且有provider turn元数据时允许provider/runtime不同ID镜像归并；同源重复发送或不同明确ID缺少关联证据时仍保留。Reasoning.summary_text现在参与可读摘要归并；无call_id的独立返回显示实际工具名并标未关联，不按相邻位置配对。

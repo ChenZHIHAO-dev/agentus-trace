@@ -20,7 +20,7 @@ test("synthetic transcript merges complementary mirrors and preserves typed evid
   assert.equal(tool.event.durationMs, 400);
   assert.equal(tool.event.rawRefs.length, 4);
   assert.equal(details.find(item => item.event.kind === "reasoning")?.output, "先检查文件，再汇报结果。");
-  assert.ok(details.some(item => item.event.title === "用量记录"));
+  assert.ok(details.some(item => item.event.title === "用量快照"));
   assert.ok(details.some(item => item.event.title === "上下文压缩"));
   assert.ok(!JSON.stringify(details).includes("synthetic-opaque-not-for-display"));
   assert.ok(n.diagnostics().some(note => note.includes("readable projection")));
@@ -228,7 +228,7 @@ test("schema and usage metadata share the aggregate detail budget", () => {
     parser.ingest(index % 2 === 0 ? {
       type: "response_item", payload: { type: "function_call", call_id: `large-${index}`, name: "synthetic_tool", arguments: "{}", tool_schema: { description: "s".repeat(180_000) } },
     } : {
-      type: "event_msg", payload: { type: "token_count", info: { note: "u".repeat(180_000) } },
+      type: "event_msg", payload: { type: "token_count", info: { note: "u".repeat(180_000), index } },
     }, index + 1);
   }
   const snapshot = parser.snapshot();
@@ -237,4 +237,79 @@ test("schema and usage metadata share the aggregate detail budget", () => {
   assert.ok(snapshot.some(detail => detail.metadata?.schemaOmitted === true));
   assert.ok(snapshot.some(detail => detail.metadata?.usageOmitted === true));
   assert.ok(snapshot.filter(detail => detail.metadata?.schemaOmitted || detail.metadata?.usageOmitted).every(detail => detail.event.truncated));
+});
+
+test("provider与界面使用不同ID的同轮次用户镜像归并，重复发送仍保留", () => {
+  const parser = new CodexNormalizer("synthetic");
+  const provider = (id: string) => response("message", { id, role: "user", content: [{ type: "input_text", text: "合成提问" }], internal_chat_message_metadata_passthrough: { turn_id: "turn-1" } });
+  parser.ingest(event("task_started", { turn_id: "turn-1" }), 1);
+  parser.ingest(provider("provider-a"), 2);
+  for (let line = 3; line < 10; line++) parser.ingest(event("bookkeeping"), line);
+  parser.ingest(event("item_completed", { turn_id: "turn-1", item: { type: "UserMessage", id: "runtime-a", content: [{ type: "text", text: "合成提问" }] } }), 10);
+  parser.ingest(provider("provider-b"), 11);
+  const users = parser.snapshot().filter(detail => detail.event.kind === "user");
+  assert.equal(users.length, 2);
+  assert.deepEqual(users[0].event.rawRefs.map(ref => ref.line), [2, 10]);
+});
+
+test("Reasoning summary_text镜像合并，未关联返回保留真实名称/不同内容", () => {
+  const parser = ingest([
+    response("reasoning", { id: "reason", summary: [{ type: "summary_text", text: "合成摘要" }] }),
+    event("item_completed", { item: { type: "Reasoning", id: "reason", summary_text: ["合成摘要"] } }),
+    response("function_call_output", { id: "fco-a", name: "lookup", namespace: "mcp", output: "result A" }),
+    response("function_call_output", { id: "fco-b", name: "fetch", namespace: "mcp", output: "result B" }),
+  ]);
+  const all = parser.snapshot();
+  assert.equal(all.filter(detail => detail.event.kind === "reasoning").length, 1);
+  assert.deepEqual(all.filter(detail => detail.event.kind === "tool").map(detail => [detail.event.toolName, detail.output]), [["mcp.lookup", "result A"], ["mcp.fetch", "result B"]]);
+});
+
+test("累计用量快照不相加，重复通知归并，请求/回合用量保留明确归属", () => {
+  const parser = new CodexNormalizer("synthetic");
+  const counters = { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 120, reasoning_output_tokens: 20, total_tokens: 1120 };
+  const usage = { type: "token_usage_record", payload: { thread_id: "synthetic", turn_id: "t1", response_id: "response-1", usage: counters, turn_token_usage: counters, thread_token_usage: counters } };
+  parser.ingest(event("task_started", { turn_id: "t1" }), 1);
+  parser.ingest(usage, 2); parser.ingest(usage, 3);
+  const snapshot = event("token_count", { info: { total_token_usage: counters, last_token_usage: counters, model_context_window: 10000 } });
+  parser.ingest(snapshot, 4); parser.ingest(snapshot, 5);
+  parser.ingest(event("task_complete", { turn_id: "t1", duration_ms: 6000, time_to_first_token_ms: 500 }), 6);
+  const all = parser.snapshot();
+  assert.equal(all.filter(d => d.event.tokenScope === "request").length, 1);
+  assert.equal(all.filter(d => d.event.title === "用量快照").length, 1);
+  assert.equal(parser.getMetrics().total?.totalTokens, 1120);
+  assert.equal(parser.getMetrics().lastCompletedTurn?.averageOutputTokensPerSecond, 20);
+  assert.equal(parser.getMetrics().lastCompletedTurn?.timeToFirstTokenMs, 500);
+  assert.equal(parser.getMetrics().contextWindow, 10000);
+  assert.equal(all.find(d => d.event.tokenScope === "request")?.event.rawRefs.length, 2);
+});
+
+test("外来线程用量不能污染统计，换源新实例不沿用旧计数", () => {
+  const parser = new CodexNormalizer("synthetic");
+  parser.ingest({ type: "token_usage_record", payload: { thread_id: "foreign", usage: { total_tokens: 100 } } }, 1);
+  assert.equal(parser.getMetrics().total, undefined);
+  assert.equal(new CodexNormalizer("synthetic").getMetrics().lastCompletedTurn, undefined);
+});
+
+test("外来用量不能改变当前回合，明确请求修订保留一个事件并更新计数", () => {
+  const parser = new CodexNormalizer("synthetic");
+  parser.ingest(event("task_started", { turn_id: "own-turn" }), 1);
+  parser.ingest({ type: "token_usage_record", payload: { thread_id: "foreign", turn_id: "foreign-turn", usage: { total_tokens: 1 } } }, 2);
+  parser.ingest(response("message", { role: "assistant", content: [{ type: "output_text", text: "own" }] }), 3);
+  assert.equal(parser.snapshot().find(x => x.event.kind === "assistant")?.event.turnId, "own-turn");
+  for (const [line, output] of [[4, 10], [5, 20]]) parser.ingest({ type: "token_usage_record", payload: { thread_id: "synthetic", turn_id: "own-turn", response_id: "r", usage: { output_tokens: output } } }, line);
+  const requests = parser.snapshot().filter(x => x.event.tokenScope === "request");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].event.tokens?.outputTokens, 20);
+});
+
+test("上下文重估不覆盖明确请求Token，旧来源快照保留来源标识", () => {
+  const parser = new CodexNormalizer("synthetic");
+  parser.ingest({ type: "token_usage_record", payload: { thread_id: "synthetic", turn_id: "t", response_id: "r", usage: { output_tokens: 20 }, thread_token_usage: { total_tokens: 120 } } }, 1);
+  parser.ingest(event("token_count", { info: { total_token_usage: { total_tokens: 0 }, last_token_usage: { total_tokens: 5000, output_tokens: 0 }, model_context_window: 10000 } }), 2);
+  assert.equal(parser.getMetrics().total?.totalTokens, 120);
+  assert.equal(parser.getMetrics().lastRequest?.outputTokens, 20);
+  assert.equal(parser.getMetrics().contextTokens, 5000);
+  assert.equal(parser.getMetrics().lastRequestSource, "request");
+  const legacy = ingest([event("token_count", { info: { last_token_usage: { total_tokens: 100 } } })]);
+  assert.equal(legacy.getMetrics().lastRequestSource, "snapshot");
 });
