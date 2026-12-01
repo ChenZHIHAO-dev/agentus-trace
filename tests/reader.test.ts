@@ -272,3 +272,14 @@ test("标题索引缺失仍可显示已保存模型，模型来源为最近上�
   assert.equal(timeline.session.title, A);
   assert.equal(timeline.session.model, "synthetic-context-model");
 });
+
+test("前后分页使用稳定回合编号，整段统计不随三条窗口改变", async t => {
+  const f = await fixture(t);
+  await writeFile(f.path(A), header(A) + Array.from({ length: 12 }, (_, i) => message("synthetic-" + i, "t-" + i)).join(""));
+  const latest = await f.service.readTimeline(A, undefined, 3);
+  assert.deepEqual(latest.events.map(e => e.turnNumber), [10, 11, 12]);
+  const older = await f.service.readTimeline(A, latest.nextBefore, 3);
+  assert.deepEqual(older.events.map(e => e.turnNumber), [7, 8, 9]);
+  assert.equal(latest.metrics?.statistics?.turns, 12); assert.equal(older.metrics?.statistics?.turns, 12);
+  assert.equal(older.metrics?.statistics?.userMessages, 12);
+});

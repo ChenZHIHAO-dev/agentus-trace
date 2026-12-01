@@ -1,3 +1,4 @@
+import { TraceStatistics } from "./core/statistics.js";
 import type { SessionSummary, TimelineDTO, TraceDetailDTO, TraceEventDTO, TraceKind, TraceStatus, TraceMetricsDTO } from "./core/contracts.js";
 
 const base = Date.parse("2026-11-30T06:32:00Z");
@@ -8,7 +9,7 @@ const session: SessionSummary = {
 function step(index: number, kind: TraceKind, title: string, preview: string, start: number, duration?: number,
   options: Partial<TraceEventDTO> = {}, input?: unknown, output?: unknown): TraceDetailDTO {
   return {
-    event: { id: "demo-" + index, sessionId: session.id, turnId: "demo-turn", kind, title, preview,
+    event: { id: "demo-" + index, sessionId: session.id, turnId: "demo-turn", turnNumber: 1, kind, title, preview,
       timestamp: new Date(base + start).toISOString(), endTime: duration === undefined ? undefined : new Date(base + start + duration).toISOString(),
       durationMs: duration, status: "recorded", actor: "主 Agent", rawRefs: [{ line: index + 1, recordType: "synthetic" }], ...options },
     input, output, raw: [{ type: "synthetic_demo", note: "此数据由项目人工构造，不是真实会话。", index }],
@@ -16,7 +17,7 @@ function step(index: number, kind: TraceKind, title: string, preview: string, st
 }
 const totalTokens = { inputTokens: 51000, cachedInputTokens: 42000, outputTokens: 2800, reasoningOutputTokens: 620, totalTokens: 53800 };
 const lastTokens = { inputTokens: 26000, cachedInputTokens: 22000, outputTokens: 2500, reasoningOutputTokens: 500, totalTokens: 28500 };
-const timing = { turnId: "demo-turn", durationMs: 14000, timeToFirstTokenMs: 800, outputTokens: 2800, averageOutputTokensPerSecond: 200 };
+const timing = { turnId: "demo-turn", turnNumber: 1, durationMs: 14000, timeToFirstTokenMs: 800, outputTokens: 2800, averageOutputTokensPerSecond: 200 };
 const metrics: TraceMetricsDTO = { totalSource: "request", lastRequestSource: "request", total: totalTokens, lastRequest: lastTokens, currentTurn: totalTokens, contextTokens: 28500, contextWindow: 128000, lastCompletedTurn: timing };
 const details: TraceDetailDTO[] = [
   step(1, "user", "用户提问", "搜索框会发送两次相同请求。请找出原因、修复，并运行相关测试。", 0),
@@ -51,7 +52,15 @@ const details: TraceDetailDTO[] = [
   step(12, "assistant", "Agent 回答", "已删除重复请求入口，6 项相关测试通过。修改集中在搜索组件和对应测试。", 13000),
  ].sort((a, b) => Date.parse(a.event.timestamp) - Date.parse(b.event.timestamp));
 
-/** 演示数据与真实日志完全分开，截图和公开测试只使用这组记录。 */
+const demoStatistics = new TraceStatistics(); demoStatistics.registerTurn();
+const demoSteps = new Map<string, number>();
+for (const detail of details) {
+  if (detail.event.callId) { const step = (demoSteps.get(detail.event.sessionId) ?? 0) + 1; demoSteps.set(detail.event.sessionId, step); detail.event.stepNumber = step; }
+  demoStatistics.updateEvent(detail.event);
+}
+demoStatistics.completeTurn(timing); metrics.statistics = demoStatistics.snapshot();
+
+/** 演示数据与真实日志完全分开，截图和公开测试只使用合成记录。 */
 export class DemoReader {
   async listSessions(): Promise<SessionSummary[]> { return [session]; }
   async readTimeline(id: string, before?: number, limit = 100): Promise<TimelineDTO> {

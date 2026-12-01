@@ -14,17 +14,28 @@ export interface TokenUsageDTO {
   outputTokens?: number; reasoningOutputTokens?: number; totalTokens?: number;
 }
 export interface TurnTimingDTO {
-  turnId: string; durationMs?: number; timeToFirstTokenMs?: number; outputTokens?: number;
+  turnId: string; turnNumber?: number; durationMs?: number; timeToFirstTokenMs?: number; outputTokens?: number;
   /** 含工具/等待的整轮均速，不是纯生成吞吐。 */
+  averageOutputTokensPerSecond?: number;
+}
+/** 整段已解析来源的增量统计，独立于前端分页；缺失计时不补0。 */
+export interface SessionStatisticsDTO {
+  turns: number; endedTurns: number; userMessages: number; agentMessages: number;
+  toolCalls: number; modelRequests: number; timedTurns: number; timedTools: number;
+  turnDurationMs?: number; toolDurationMs?: number; averageTtftMs?: number; ttftTurns: number;
+  /** 按有计时且有输出计数的回合加权，包含工具/等待。 */
   averageOutputTokensPerSecond?: number;
 }
 export interface TraceMetricsDTO {
   total?: TokenUsageDTO; lastRequest?: TokenUsageDTO; currentTurn?: TokenUsageDTO;
+  statistics?: SessionStatisticsDTO;
   totalSource?: "request" | "snapshot"; lastRequestSource?: "request" | "snapshot";
   contextTokens?: number; contextWindow?: number; observedAt?: string; lastCompletedTurn?: TurnTimingDTO;
 }
 export interface TraceEventDTO {
   id: string; sessionId: string; turnId: string; kind: TraceKind; title: string;
+  /** 按完整来源中的已记录回合首次出现编号；工具步骤按同回合的明确callId编号。 */
+  turnNumber?: number; stepNumber?: number;
   preview: string; timestamp: string; endTime?: string; durationMs?: number;
   status: TraceStatus; actor: string; toolName?: string; callId?: string;
   childSessionIds?: string[]; truncated?: boolean; rawRefs: RawReference[];

@@ -1,5 +1,5 @@
 import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO } from "../core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds } from "./view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow } from "./view-model.js";
 import { formatTokens, percent, selectedRequestTokens } from "../core/metrics.js";
 import type { KindFilter, OverviewLayout } from "./view-model.js";
 
@@ -7,6 +7,7 @@ interface ReadingState {
   session: SessionSummary;
   events: TraceEventDTO[];
   total: number;
+  newRecords: number; newRecordGap: boolean; latestTailId?: string;
   revision: number;
   generation?: number;
   detailVersion: number;
@@ -31,7 +32,7 @@ interface ReadingState {
 }
 
 const KIND_LABELS: Record<TraceKind, string> = {
-  user: "用户", assistant: "助手", reasoning: "推理摘要", tool: "工具", context: "上下文", system: "系统",
+  user: "用户", assistant: "Agent", reasoning: "推理摘要", tool: "工具", context: "上下文", system: "系统",
 };
 const STATUS_LABELS: Record<TraceEventDTO["status"], string> = {
   recorded: "已记录", running: "执行中", succeeded: "成功", failed: "失败", cancelled: "已取消", unknown: "状态未知",
@@ -56,6 +57,8 @@ function icon(name: string): SVGSVGElement {
   const paths: Record<string, string> = {
     search: "M21 21l-4.5-4.5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z",
     clock: "M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+    tokens: "M4 6c0-4 16-4 16 0s-16 4-16 0Zm0 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
+    context: "M21 12a9 9 0 1 1-9-9M12 3v9h9",
     columns: "M8 4v16M16 4v16M4 4h16v16H4Z",
     list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
     lanes: "M3 6h9M8 12h13M3 18h13",
@@ -97,6 +100,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const detailPending = new Map<string, number>();
   let detailSerial = 0;
   const details = new Map<string, TraceDetailDTO>();
+  const detailVersions = new Map<string, number>();
   const detailErrors = new Map<string, string>();
   let overviewDrag: { pointerId: number; start: number; end: number; x: number; moved: boolean; epoch: number; clickedId?: string; items: ReturnType<typeof overviewItems>; previous?: ReadingState["range"] } | undefined;
   let suppressOverviewClick = false;
@@ -130,13 +134,13 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   layouts.setAttribute("role", "group");
   layouts.setAttribute("aria-label", "概览排列方式");
   const layoutButtons = new Map<OverviewLayout, HTMLButtonElement>();
-  for (const [value, label, shape] of [["time", "时间", "clock"], ["turn", "轮次", "columns"], ["call", "调用", "list"]] as const) {
+  for (const [value, label, shape] of [["time", "时间", "clock"], ["turn", "回合", "columns"], ["call", "记录", "list"]] as const) {
     const button = action(label, () => { const state = current(); if (state) { state.layout = value; state.range = undefined; renderContent(); updateChrome(); } }, "at-toolbar-button");
     button.prepend(icon(shape)); layouts.append(button); layoutButtons.set(value, button);
   }
   const viewButton = action("参与者", () => { const state = current(); if (state) { state.view = state.view === "parallel" ? "ledger" : "parallel"; renderContent(); } }, "at-toolbar-button at-view-button");
   viewButton.prepend(icon("lanes"));
-  const foldButton = action("折叠轮次", () => {
+  const foldButton = action("折叠回合", () => {
     const state = current(); if (!state) return;
     const turns = groupTurns(state.events);
     const all = turns.every(turn => state.collapsed.has(turn.id));
@@ -170,7 +174,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const banner = element("div", "at-banner"); banner.hidden = true; banner.setAttribute("role", "status");
   const status = element("div", "at-statusbar");
   const statusText = element("span", "at-status-text"), statusTime = element("span", "at-status-time");
-  status.append(statusText, statusTime);
+  const newRecordsButton = action("", goLatest, "at-toolbar-button at-new-records"); newRecordsButton.hidden = true;
+  status.append(statusText, newRecordsButton, statusTime);
   const workspace = element("div", "at-workspace");
   const viewport = element("div", "at-viewport"); viewport.setAttribute("aria-label", "会话执行记录"); viewport.tabIndex = 0;
   const content = element("div", "at-content"); viewport.append(content);
@@ -179,10 +184,15 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   inspector.addEventListener("keydown", event => { if (event.key === "Escape") closeInspector(); });
   workspace.append(viewport, inspector);
   const footer = element("footer", "at-footer");
-  footer.append(element("span", "", "只读本地记录"), element("span", "", "轮次按当前窗口编号 · 公开推理摘要仅展示已保存内容"));
-  const metricsPanel = element("details", "at-metrics-panel");
-  const metricsSummary = element("summary", "at-metrics-summary"), metricsBody = element("div", "at-metrics-body");
-  metricsPanel.append(metricsSummary, metricsBody);
+  footer.append(element("span", "", "只读本地记录"), element("span", "", "按Codex回合分组 · 执行中补充提问可属于同一回合"));
+  const metricsPanel = element("div", "at-stats-bar"); metricsPanel.setAttribute("aria-label", "会话统计与Token用量");
+  // 原生details支持点击和键盘展开；内容按需显示，不占据常驻阅读空间。
+  const cards = ["会话统计", "Token用量", "上下文用量"].map(label => {
+    const node = element("details", "at-stat-card"); node.setAttribute("name", "trace-statistics");
+    const summary = element("summary", "at-stat-summary", label), body = element("div", "at-stat-body");
+    node.append(summary, body); metricsPanel.append(node); return { node, summary, body };
+  });
+  const [sessionStats, tokenStats, contextStats] = cards;
   shell.append(header, source, toolbar, overview, banner, status, workspace, metricsPanel, footer);
   root.replaceChildren(shell);
 
@@ -192,7 +202,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   function clearError(): void { banner.hidden = true; banner.textContent = ""; }
   function invalidateSessionDetails(id: string): void {
     const belongsToSession = (cacheKey: string): boolean => (JSON.parse(cacheKey) as [string, string])[0] === id;
-    for (const cacheKey of details.keys()) if (belongsToSession(cacheKey)) details.delete(cacheKey);
+    for (const cacheKey of details.keys()) if (belongsToSession(cacheKey)) { details.delete(cacheKey); detailVersions.delete(cacheKey); }
     for (const cacheKey of detailErrors.keys()) if (belongsToSession(cacheKey)) detailErrors.delete(cacheKey);
     // 移除旧请求登记；调用方递增 epoch/detailVersion 撤销写回资格，并非注销 MCP 令牌。
     for (const cacheKey of detailPending.keys()) if (belongsToSession(cacheKey)) detailPending.delete(cacheKey);
@@ -217,14 +227,17 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     viewButton.setAttribute("aria-pressed", String(state?.view === "parallel"));
     for (const [layout, button] of layoutButtons) button.setAttribute("aria-pressed", String(state?.layout === layout));
     const visible = state ? filterEvents(state.events, state.query, state.filter).length : 0;
-    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "实时更新，固定阅读位置"), element("span", "", state ? `${visible} / ${state.total} 条` : "尚未载入记录"));
+    statusText.replaceChildren(element("span", `at-live-label${state && !state.paused && !document.hidden ? " is-live" : ""}`, document.hidden ? "已隐藏，停止刷新" : state?.paused ? "已暂停刷新" : state?.follow ? "跟随新记录" : "每秒检查，固定阅读位置"), element("span", "", state ? `${visible} / ${state.total} 条` : "尚未载入记录"));
     if (state?.session.model) statusText.append(element("span", "at-model-label", state.session.model));
+    newRecordsButton.hidden = !state || !state.newRecords && !state.newRecordGap || state.follow;
+    newRecordsButton.textContent = state?.newRecordGap ? "有新记录 · 回到最新" : `新增 ${state?.newRecords ?? 0} 条 · 回到最新`;
+    statusTime.title = "面板可见且未暂停时约每秒检查；显示时间还取决于Codex日志落盘与读取耗时。";
     statusTime.textContent = state?.observedAt ? `读取于 ${clock(state.observedAt)}` : "";
     viewport.setAttribute("aria-busy", String(timelinePending.has(epoch)));
     const earlier = content.querySelector<HTMLButtonElement>(".at-earlier"); if (earlier) earlier.disabled = timelinePending.has(epoch);
     renderMetrics();
     const turns = state ? groupTurns(state.events) : [];
-    foldButton.lastChild!.textContent = turns.length && turns.every(turn => state?.collapsed.has(turn.id)) ? "展开轮次" : "折叠轮次";
+    foldButton.lastChild!.textContent = turns.length && turns.every(turn => state?.collapsed.has(turn.id)) ? "展开回合" : "折叠回合";
   }
 
   function onScroll(): void {
@@ -253,6 +266,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const state = current();
     if (!state) return;
     state.follow = true;
+    state.newRecords = 0; state.newRecordGap = false;
     state.paused = false;
     updateChrome();
     moveScroll(viewport.scrollHeight);
@@ -272,7 +286,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!sessions.some(session => session.id === id)) sessions.push(session);
     let state = states.get(id);
     if (!state) {
-      state = { session, events: [], total: 0, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), layout: "time", tab: "overview", query: "", filter: "all", view: "ledger", follow: true, paused: false, scrollTop: 0, loaded: false };
+      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), layout: "time", tab: "overview", query: "", filter: "all", view: "ledger", follow: true, paused: false, scrollTop: 0, loaded: false };
       states.set(id, state);
     } else { states.delete(id); states.set(id, state); }
     // 阅读状态与详情都使用有界缓存，避免打开大量历史聊天后常驻增长。
@@ -305,7 +319,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         state.detailVersion++;
         state.events = [];
         state.loaded = false;
-        state.total = 0;
+        state.total = 0; state.newRecords = 0; state.newRecordGap = false; state.latestTailId = undefined;
         state.hasMore = false;
         state.nextBefore = undefined;
         state.diagnostics = [];
@@ -321,10 +335,20 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         return;
       }
       const changed = edge === "older" || explicit || !state.loaded || data.revision !== state.revision;
-      // 追加可能补齐已选工具的结果；失效详情缓存，但保留选中项和阅读位置。
+      // 新版本保留已显示详情；同一项只保留一个请求，避免持续追加时反复清空/饿死慢请求。
       if (transition.detailsChanged) {
         state.detailVersion++;
-        invalidateSessionDetails(id);
+        for (const cacheKey of detailErrors.keys()) if ((JSON.parse(cacheKey) as string[])[0] === id) detailErrors.delete(cacheKey);
+      }
+      if (explicit && state.selectedId) { const cacheKey = key(id, state.selectedId); detailErrors.delete(cacheKey); detailVersions.delete(cacheKey); }
+      if (edge === "latest") {
+        const tail = data.events.at(-1)?.id;
+        if (!state.follow && state.loaded && tail && tail !== state.latestTailId) {
+          const anchor = data.events.findIndex(event => event.id === state.latestTailId);
+          if (anchor >= 0) state.newRecords += data.events.length - anchor - 1;
+          else state.newRecordGap = true; // 跨出窗口或总量已达保留上限时，不猜新增条数。
+        } else if (state.follow) { state.newRecords = 0; state.newRecordGap = false; }
+        state.latestTailId = tail;
       }
       state.generation = data.generation;
       state.session = data.session;
@@ -339,8 +363,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
           state.hasMore = data.hasMore;
           state.nextBefore = data.nextBefore;
         } else {
-          const updates = new Map(data.events.map(event => [event.id, event]));
-          state.events = state.events.map(event => updates.get(event.id) ?? event);
+          state.events = refreshPinnedWindow(state.events, data.events);
         }
         if (state.range) {
           state.range.ids = state.range.ids.filter(id => state.events.some(event => event.id === id));
@@ -366,20 +389,49 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     for (const [label, value] of [["输入", usage?.inputTokens], ["缓存读取（输入子集）", usage?.cachedInputTokens], ["缓存写入（输入子集）", usage?.cacheWriteInputTokens], ["输出", usage?.outputTokens], ["推理（输出子集）", usage?.reasoningOutputTokens], ["总计", usage?.totalTokens]] as const) list.append(element("dt", "", label), element("dd", "", formatTokens(value)));
     box.append(list); return box;
   }
-  function renderMetrics(): void {
-    const m = current()?.metrics, t = m?.lastCompletedTurn;
-    metricsSummary.textContent = "Token累计 " + formatTokens(m?.total?.totalTokens) + " · 输出 " + formatTokens(m?.total?.outputTokens) + " · 缓存命中 " + percent(m?.total?.cachedInputTokens, m?.total?.inputTokens) + " · 上下文 " + percent(m?.contextTokens, m?.contextWindow) + " · 回合均速 " + rate(t?.averageOutputTokensPerSecond);
-    metricsBody.replaceChildren(usageFacts("会话累计（最新快照，不叠加快照）", m?.total), usageFacts(m?.lastRequestSource === "request" ? "最近一次请求" : "最近用量快照", m?.lastRequest));
-    const timing = element("section", "at-token-facts"); timing.append(element("h3", "", "上下文与最近完成回合"));
+  function statFacts(pairs: Array<[string, string]>): HTMLElement {
     const facts = element("dl", "at-facts");
-    for (const [label, value] of [["上下文已用", formatTokens(m?.contextTokens)], ["上下文上限", formatTokens(m?.contextWindow)], ["回合耗时", formatDuration(t?.durationMs)], ["首Token延迟（回合）", formatDuration(t?.timeToFirstTokenMs)], ["回合输出", formatTokens(t?.outputTokens)], ["平均输出速率", rate(t?.averageOutputTokensPerSecond)], ["纯生成吞吐", "未记录"]] as const) facts.append(element("dt", "", label), element("dd", "", value));
-    timing.append(facts); metricsBody.append(timing, element("p", "at-metrics-note", "回合均速 = 该轮输出Token ÷ 回合总秒数，含工具与等待。普通日志未保存纯生成耗时，不能用回合耗时减首Token延迟代替。上下文与用量均按已保存快照显示；未记录不等于0。"));
+    for (const [label, value] of pairs) facts.append(element("dt", "", label), element("dd", "", value));
+    return facts;
+  }
+  function exactTokens(value: number | undefined): string { return value === undefined ? "未记录" : value.toLocaleString("zh-CN") + " tok"; }
+  function renderMetrics(): void {
+    const m = current()?.metrics, stats = m?.statistics, t = m?.lastCompletedTurn;
+    const count = (value: number | undefined) => value === undefined ? "未记录" : value.toLocaleString("zh-CN");
+    const label = (card: typeof sessionStats, shape: string, text: string, name: string) => {
+      card!.summary.replaceChildren(icon(shape), element("span", "", text)); card!.summary.setAttribute("aria-label", name + "：" + text);
+    };
+    label(sessionStats, "clock", (stats?.turns ? count(stats.turns) + " 回合" : "回合未记录") + " · " + count(stats?.toolCalls) + " 次工具", "会话统计");
+    label(tokenStats, "tokens", formatTokens(m?.total?.totalTokens) + " tok · 缓存 " + percent(m?.total?.cachedInputTokens, m?.total?.inputTokens), "Token用量");
+    label(contextStats, "context", "上下文 " + percent(m?.contextTokens, m?.contextWindow), "上下文用量");
+    sessionStats!.body.replaceChildren(element("h3", "", "会话统计 · 整段已解析记录"), statFacts([
+      ["Codex回合", stats?.turns ? count(stats.turns) : "未记录"], ["已结束回合", count(stats?.endedTurns)],
+      ["用户消息", count(stats?.userMessages)], ["Agent消息", count(stats?.agentMessages)],
+      ["工具调用 / 步骤", count(stats?.toolCalls)], ["明确模型请求", count(stats?.modelRequests)],
+      ["回合累计用时", formatDuration(stats?.turnDurationMs)], ["工具累计用时（含重叠）", formatDuration(stats?.toolDurationMs)],
+      ["首Token平均延迟（回合）", formatDuration(stats?.averageTtftMs)], ["回合输出均速", rate(stats?.averageOutputTokensPerSecond)], ["纯生成吞吐 TPS", "未记录"],
+    ]), element("p", "at-note", "按Codex已记录的回合边界编号，同回合可包含多条补充提问和多次模型请求。一个明确工具调用计一步，调用和返回只计一次。统计独立于分页；仅覆盖这份已解析来源。"),
+    element("p", "at-note", "计时覆盖：" + count(stats?.timedTurns) + " 个回合、" + count(stats?.timedTools) + " 次工具、" + count(stats?.ttftTurns) + " 个首Token记录。回合均速按已知输出/耗时加权，含工具与等待；未知耗时不补0。"));
+    const input = m?.total?.inputTokens, cached = m?.total?.cachedInputTokens;
+    const uncached = input !== undefined && cached !== undefined && input >= cached ? input - cached : undefined;
+    tokenStats!.body.replaceChildren(element("h3", "", "Token用量 · " + exactTokens(m?.total?.totalTokens)), statFacts([
+      ["缓存命中", percent(cached, input)], ["未命中缓存输入", exactTokens(uncached)], ["缓存读取（输入子集）", exactTokens(cached)],
+      ["缓存写入（输入子集）", exactTokens(m?.total?.cacheWriteInputTokens)], ["输入总计", exactTokens(input)], ["输出", exactTokens(m?.total?.outputTokens)], ["推理（输出子集）", exactTokens(m?.total?.reasoningOutputTokens)],
+    ]), usageFacts(m?.lastRequestSource === "request" ? "最近明确请求" : "最近用量快照", m?.lastRequest),
+    element("p", "at-note", "会话累计取最新已保存快照，不累加历史快照。缓存和推理Token是子集，不重复加入总数。"));
+    contextStats!.body.replaceChildren(element("h3", "", "上下文已用 " + percent(m?.contextTokens, m?.contextWindow)), statFacts([
+      ["已用 / 容量", exactTokens(m?.contextTokens) + " / " + exactTokens(m?.contextWindow)], ["最近完成回合", t?.turnNumber === undefined ? "未记录" : "第 " + count(t.turnNumber) + " 回合"],
+      ["回合耗时", formatDuration(t?.durationMs)], ["首Token延迟（回合）", formatDuration(t?.timeToFirstTokenMs)], ["回合输出均速", rate(t?.averageOutputTokensPerSecond)],
+    ]), element("p", "at-note", "来自最近上下文快照。系统提示词、工具定义与消息各占多少Token，普通日志未提供拆分，保持未记录。"));
+    if (m?.contextTokens !== undefined && m.contextWindow !== undefined && m.contextWindow > 0 && m.contextTokens <= m.contextWindow) {
+      const progress = element("progress", "at-context-progress"); progress.max = m.contextWindow; progress.value = m.contextTokens; progress.setAttribute("aria-label", "上下文占用"); contextStats!.body.insertBefore(progress, contextStats!.body.children[1]!);
+    }
   }
   function clearRange(): void {
     const state = current(); if (!state) return;
     state.range = undefined; renderContent();
   }
-  function onRangeKey(event: KeyboardEvent): void { if (event.key === "Escape" && (current()?.range || overviewDrag)) { cancelRange(); clearRange(); } }
+  function onRangeKey(event: KeyboardEvent): void { if (event.key === "Escape") for (const card of cards) card.node.open = false; if (event.key === "Escape" && (current()?.range || overviewDrag)) { cancelRange(); clearRange(); } }
   function position(event: PointerEvent): number {
     const rect = overview.querySelector(".at-overview-track")?.getBoundingClientRect();
     return rect?.width ? Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)) : 0;
@@ -466,13 +518,13 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       for (const item of items.filter(item => item.lane === kind)) {
         const bar = action("", () => { if (!suppressOverviewClick) selectEvent(item.event, true); }, `at-overview-mark at-overview-${kind}${item.point ? " is-point" : ""}${state.selectedId === item.event.id ? " is-selected" : ""}${item.event.status === "failed" ? " is-failed" : ""}`);
         bar.style.left = `${item.left}%`; if (!item.point) bar.style.width = `${Math.max(0, item.width)}%`;
-        bar.title = `${KIND_LABELS[item.event.kind]}：${item.event.toolName || item.event.title}\n${item.event.preview.slice(0, 120)}\n${clock(item.event.timestamp)} · ${formatDuration(eventSpan(item.event)?.durationMs)}`;
+        bar.title = `${item.event.turnNumber === undefined ? "未标识回合" : "第 " + item.event.turnNumber + " 回合"}${item.event.stepNumber === undefined ? "" : " · 工具第 " + item.event.stepNumber + " 步"} · ${KIND_LABELS[item.event.kind]}：${item.event.toolName || item.event.title}\n${item.event.preview.slice(0, 120)}\n${clock(item.event.timestamp)} · ${formatDuration(eventSpan(item.event)?.durationMs)}`;
         bar.setAttribute("aria-label", bar.title); bar.dataset.eventId = item.event.id; track.append(bar);
       }
       lane.append(track); plot.append(lane);
     }
-    const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按当前窗口中的轮次均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
-    const caption = element("div", "at-overview-caption", label + "；拖动框选多条记录");
+    const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按窗口内回合均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
+    const caption = element("div", "at-overview-caption", turnWindowLabel(state.events) + " · " + state.events.length + "/" + state.total + " 条；" + label + "；拖动框选");
     overview.append(caption);
     if (state.range) {
       const selected = state.events.filter(event => state.range!.ids.includes(event.id));
@@ -510,8 +562,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       for (const turn of groupTurns(events)) {
         const collapsed = state.collapsed.has(turn.id) && !state.query && state.filter === "all";
         const divider = action("", () => { if (collapsed) state.collapsed.delete(turn.id); else state.collapsed.add(turn.id); renderContent(); }, "at-turn");
-        divider.append(icon(collapsed ? "chevron-right" : "chevron-down"), element("span", "", turn.id === "__unscoped__" ? "会话上下文" : `轮次 ${numbers.get(turn.id)}`), element("span", "at-turn-count", `${turn.events.length} 条记录`));
-        divider.title = `当前加载窗口中的轮次分组；原始 turnId：${turn.id}`; divider.setAttribute("aria-expanded", String(!collapsed));
+        divider.append(icon(collapsed ? "chevron-right" : "chevron-down"), element("span", "", numbers.get(turn.id) === undefined ? "未标识回合 / 会话上下文" : `第 ${numbers.get(turn.id)} 回合`), element("span", "at-turn-count", `${turn.events.length} 条记录 · ${turn.events.filter(e => e.kind === "tool" && e.callId).length} 次工具（窗口内）`));
+        divider.title = `按Codex回合分组，编号不随分页变化；原始 turnId：${turn.id}`; divider.setAttribute("aria-expanded", String(!collapsed));
         ledger.append(divider); if (!collapsed) for (const event of turn.events) ledger.append(renderEvent(event));
       }
       content.append(ledger);
@@ -582,7 +634,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       body.append(dl);
     };
     const sourceFacts = () => {
-      facts([["聊天 ID", event.sessionId], ["轮次 ID", event.turnId || "未记录"], ["调用 ID", event.callId], ["Agent", event.actor], ["记录类型", event.sourceTypes?.join(" / ") || event.rawRefs.map(ref => ref.recordType).filter((value, i, all) => all.indexOf(value) === i).join(" / ")], ["原始位置", event.rawRefs.map(ref => `第 ${ref.line} 行`).join("、") || "未提供"]]);
+      facts([["聊天 ID", event.sessionId], ["Codex回合", event.turnNumber === undefined ? "未标识" : `第 ${event.turnNumber} 回合`], ["工具步骤", event.stepNumber === undefined ? undefined : `第 ${event.stepNumber} 步`], ["回合 ID", event.turnId || "未记录"], ["调用 ID", event.callId], ["Agent", event.actor], ["记录类型", event.sourceTypes?.join(" / ") || event.rawRefs.map(ref => ref.recordType).filter((value, i, all) => all.indexOf(value) === i).join(" / ")], ["原始位置", event.rawRefs.map(ref => `第 ${ref.line} 行`).join("、") || "未提供"]]);
     };
     if (state.tab === "timing") {
       facts([["开始时间", event.timestamp || "未记录"], ["结束时间", event.endTime || "未记录"], ["已记录时长", formatDuration(eventSpan(event)?.durationMs)], ["首Token延迟（回合）", formatDuration(event.timing?.timeToFirstTokenMs)], ["回合平均输出速率", rate(event.timing?.averageOutputTokensPerSecond)], ["纯生成吞吐", "未记录"]]);
@@ -590,7 +642,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
     if (state.tab === "source") { sourceFacts(); return; }
     if (state.tab === "overview") {
-      facts([["状态", STATUS_LABELS[event.status]], ["通道", event.channel], ["模型", event.model], ["时长", formatDuration(eventSpan(event)?.durationMs)]]);
+      facts([["Codex回合", event.turnNumber === undefined ? "未标识" : `第 ${event.turnNumber} 回合`], ["工具步骤", event.stepNumber === undefined ? undefined : `第 ${event.stepNumber} 步`], ["状态", STATUS_LABELS[event.status]], ["通道", event.channel], ["模型", event.model], ["时长", formatDuration(eventSpan(event)?.durationMs)]]);
       if (event.childSessionIds?.length) {
         body.append(element("h3", "at-section-heading", "关联子会话"));
         for (const id of event.childSessionIds) {
@@ -671,18 +723,19 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const state = current(), eventId = state?.selectedId;
     if (!state || !eventId || disposed || document.hidden) return;
     const cacheKey = key(activeId, eventId);
-    if (details.has(cacheKey) || detailPending.has(cacheKey) || detailErrors.has(cacheKey) || detailPending.size >= DETAIL_LIMIT) return;
+    if ((details.has(cacheKey) && detailVersions.get(cacheKey) === state.detailVersion) || detailPending.has(cacheKey) || detailErrors.has(cacheKey) || detailPending.size >= DETAIL_LIMIT) return;
     // 聊天、详情版本与选中 ID 都匹配才写回，旧结果不能盖回另一聊天或新版本的详情。
-    const id = activeId, token = epoch, version = state.detailVersion, requestId = ++detailSerial;
+    const id = activeId, token = epoch, version = state.detailVersion, generation = state.generation, requestId = ++detailSerial;
     detailPending.set(cacheKey, requestId);
     void client.readDetail(id, eventId).then(detail => {
-      if (disposed || token !== epoch || version !== state.detailVersion || state.selectedId !== eventId) return;
+      if (disposed || token !== epoch || generation !== state.generation || state.selectedId !== eventId) return;
       // 明确子任务的事件可显示在父轨迹中；事件ID必须与选中项完全一致。
       const expected = state.events.find(item => item.id === eventId);
       if (detail.event.id !== eventId || detail.event.sessionId !== expected?.sessionId) throw new Error("详情与所选事件不匹配。");
-      details.delete(cacheKey); details.set(cacheKey, detail);
-      state.events = state.events.map(event => event.id === eventId ? detail.event : event);
-      while (details.size > DETAIL_LIMIT) details.delete(details.keys().next().value!);
+      details.delete(cacheKey); details.set(cacheKey, detail); detailVersions.set(cacheKey, version);
+      // 迟到但同源的详情可以先显示；不覆盖比它更新的列表状态，随后补读最新详情。
+      if (version === state.detailVersion) state.events = state.events.map(event => event.id === eventId ? detail.event : event);
+      while (details.size > DETAIL_LIMIT) { const oldest = details.keys().next().value!; details.delete(oldest); detailVersions.delete(oldest); }
     }).catch(error => {
       if (!disposed && token === epoch && version === state.detailVersion && state.selectedId === eventId) {
         detailErrors.set(cacheKey, message(error)); while (detailErrors.size > DETAIL_LIMIT) detailErrors.delete(detailErrors.keys().next().value!);
@@ -789,7 +842,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (queryTimer) clearTimeout(queryTimer);
     document.removeEventListener("visibilitychange", onVisibility);
     viewport.removeEventListener("scroll", onScroll);
-    details.clear();
+    details.clear(); detailVersions.clear();
     states.clear();
     client.dispose();
     root.replaceChildren();

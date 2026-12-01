@@ -130,10 +130,11 @@ html,body,#app{height:100%;min-height:0;margin:0}
 .at-range-summary{display:flex;align-items:center;gap:10px;font-size:11px;margin:5px 0 0 45px}
 .at-range-item{display:block;width:100%;border:0;border-bottom:1px solid var(--l);padding:8px 4px;background:none;color:var(--i);text-align:left;font-size:12px;overflow-wrap:anywhere}
 .at-range-item:hover{background:var(--s)}
-.at-metrics-panel{flex:none;border-top:1px solid var(--l);background:var(--s);font-size:11px;min-width:0;max-height:42%;overflow:auto}
-.at-metrics-summary{padding:8px 16px;cursor:pointer;line-height:1.8;overflow-wrap:anywhere}
-.at-metrics-body{padding:10px 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-.at-token-facts h3{font-size:12px;font-weight:500;margin:0 0 10px}
-.at-token-facts .at-facts{font-size:11px;column-gap:10px}
-.at-metrics-note{grid-column:1/-1;color:var(--m);font-size:11px;margin:0;line-height:1.7}
-@media(max-width:680px){.at-metrics-body{grid-template-columns:1fr}.at-range-summary{margin-left:0}.at-metrics-summary{padding:6px 12px}.at-metrics-panel{max-height:35%}}
+/* 统计只占一行；点击/键盘展开浮层，保留宿主主题与可见焦点。 */
+.at-stats-bar{position:relative;z-index:10;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;padding:5px 12px;border-top:1px solid var(--l);background:var(--p);flex:none;min-width:0;font-size:12px}
+.at-stat-summary{display:flex;align-items:center;gap:6px;padding:5px 8px;cursor:pointer;list-style:none;color:var(--m);border-radius:6px;min-height:28px;box-sizing:border-box}
+.at-stat-summary::-webkit-details-marker{display:none}.at-stat-summary:hover,.at-stat-card[open]>.at-stat-summary{color:var(--i);background:var(--s)}
+.at-stat-summary:focus-visible{outline:2px solid var(--a);outline-offset:2px}.at-stat-body{position:absolute;bottom:calc(100% + 6px);left:0;width:min(410px,100%);box-sizing:border-box;padding:18px;border:1px solid var(--l);border-radius:12px;background:var(--s);color:var(--i);box-shadow:0 12px 36px #0004;max-height:min(60vh,480px);overflow:auto;overflow-wrap:anywhere}
+.at-stat-card:nth-child(2)>.at-stat-body{left:50%;transform:translateX(-50%)}.at-stat-card:last-child>.at-stat-body{left:auto;right:0}
+.at-stat-body h3{font-size:13px;font-weight:600;margin:0 0 16px}.at-stat-body .at-facts{font-size:12px;margin-bottom:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.at-stat-body dd{text-align:right;font-variant-numeric:tabular-nums}.at-stat-body .at-note{margin:12px 0 0}.at-token-facts h3{font-size:12px;margin-top:18px}.at-context-progress{display:block;width:100%;height:6px;margin:0 0 18px;accent-color:var(--a)}
+@media(max-width:680px){.at-stats-bar{gap:2px;padding:4px 8px;font-size:11px}.at-stat-summary{padding:4px 6px;min-height:28px}.at-stat-body{padding:14px;max-height:55vh}.at-footer{flex-wrap:wrap}}

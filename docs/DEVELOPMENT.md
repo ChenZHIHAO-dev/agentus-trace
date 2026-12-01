@@ -122,3 +122,21 @@ TaskComplete的duration_ms与time_to_first_token_ms是回合口径。只有同�
 框选在ui/view-model的rangeEventIds按当前投影做区间相交；viewer使用指针捕获，绘制三轨覆盖层并高亮稳定ID，松开后冻结ID集合。拖动时不替换概览，普通追加保留集合；换源清除。清除/布局切换/单点查看与多选汇总分别处理，不为每个选中项批量请求详情。
 
 去重遵守证据边界：同轮次、完整文本一致、互补来源，且有provider turn元数据时允许provider/runtime不同ID镜像归并；同源重复发送或不同明确ID缺少关联证据时仍保留。Reasoning.summary_text现在参与可读摘要归并；无call_id的独立返回显示实际工具名并标未关联，不按相邻位置配对。
+
+
+## 回合与会话统计
+
+[core/statistics.ts](../src/core/statistics.ts)只保存常数大小累加器，每个保留事件携带上次贡献，镜像、调用返回、计时修订只应用差额。详情按原有预算淘汰，来源统计不随分页归零；换generation重建统计。
+
+Scope在已记录回合ID或开始边界首次出现时分配turnNumber；tool按明确callId分配同回合stepNumber。UI消费稳定编号，不用可见分组下标推算全局轮次。缺少证据保持未标识；执行中补充提问不自动拆轮。
+
+TaskComplete的duration_ms/time_to_first_token_ms是回合口径；只对输出与计时齐全的回合计算加权均速。工具用时为明确时长或记录起止差的累计，可重叠，不用于反推模型耗时。统计栏使用原生details/summary，无图表依赖。
+
+版本变化维护[CHANGELOG.md](../CHANGELOG.md)，README只留摘要，详细个人进度保持忽略。独立打包测试验证运行副本无需源码或node_modules；Node仍为运行依赖。
+
+
+## 周期刷新与详情缓存
+
+可见且未暂停时每秒检查，follow只控制滚动，不控制读数。refreshPinnedWindow更新已显示行，并只追加与窗口尾部连续的新事件，最多保留300行；断开或满额时使用新增提示。latestTailId独立于显示窗口跟踪尾部，即使总事件量达到3000保留上限也能提示新记录。
+
+详情缓存另存版本标识，版本过期仍保留内容；每个键最多一个在途请求。迟到但同聊天/同generation的内容可先显示，较旧版本不覆盖更新的列表状态，再补读新版本。换源/聊天仍拒绝迟到结果；无变化时不重新读取详情。

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TraceEventDTO } from "../src/core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds } from "../src/ui/view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow } from "../src/ui/view-model.js";
 
 function event(id: number, patch: Partial<TraceEventDTO> = {}): TraceEventDTO {
   return { id: String(id), sessionId: "synthetic-session", turnId: "turn-1", kind: "tool", title: "读取说明文件", preview: "读取合成项目文档", timestamp: new Date(id * 1000).toISOString(), status: "recorded", actor: "agent-a", rawRefs: [], ...patch };
@@ -73,9 +73,9 @@ test("append revisions refresh details without changing source; replacement disc
 });
 
 
-test("turn groups preserve explicit scope and show only loaded-window numbering", () => {
+test("turn groups preserve IDs without inventing window-local turn numbers", () => {
   const groups = groupTurns([event(1, { turnId: "" }), event(2, { turnId: "a" }), event(3, { turnId: "a" }), event(4, { turnId: "b" })]);
-  assert.deepEqual(groups.map(group => [group.id, group.number, group.events.length]), [["__unscoped__", 1, 1], ["a", 2, 2], ["b", 3, 1]]);
+  assert.deepEqual(groups.map(group => [group.id, group.number, group.events.length]), [["__unscoped__", undefined, 1], ["a", undefined, 2], ["b", undefined, 1]]);
 });
 
 test("overview separates input/model/tools without assigning fake thinking durations", () => {
@@ -95,4 +95,21 @@ test("框选区间支持反向、跨三轨与时长重叠，未命中不选中",
   assert.deepEqual(rangeEventIds(items, NaN, 10), []);
   const time = overviewItems([event(1, { durationMs: 3000 }), event(2, { kind: "user" })], "time");
   assert.deepEqual(rangeEventIds(time, 50, 60), ["1"]);
+});
+
+test("分页和筛选不把第十回合重新编号为第一回合", () => {
+  const records = [event(1, { turnId: "ten", turnNumber: 10 }), event(2, { turnId: "ten", turnNumber: 10 }), event(3, { turnId: "eleven", turnNumber: 11 })];
+  assert.deepEqual(groupTurns(records.slice(1)).map(g => g.number), [10, 11]);
+  assert.equal(turnWindowLabel(records), "当前窗口 · 第 10–11 回合");
+  assert.equal(turnWindowLabel(records.slice(-1)), "当前窗口 · 第 11 回合");
+  assert.equal(turnWindowLabel([event(1)]), "当前窗口 · 回合标识未记录");
+});
+
+test("固定阅读位置仍原位更新并追加连续新行，不跨未知缺口，也不挤掉旧行", () => {
+  const original = [event(1), event(2)];
+  const updated = refreshPinnedWindow(original, [event(2, { status: "succeeded" }), event(3)]);
+  assert.deepEqual(updated.map(e => e.id), ["1", "2", "3"]); assert.equal(updated[1].status, "succeeded");
+  assert.deepEqual(refreshPinnedWindow(original, [event(100)]).map(e => e.id), ["1", "2"]);
+  const full = Array.from({ length: MAX_VISIBLE_EVENTS }, (_, i) => event(i));
+  assert.deepEqual(refreshPinnedWindow(full, [event(MAX_VISIBLE_EVENTS - 1), event(MAX_VISIBLE_EVENTS)]).map(e => e.id), full.map(e => e.id));
 });

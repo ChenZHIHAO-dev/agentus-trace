@@ -6,15 +6,11 @@ Inspect prompts, Agent output, public reasoning summaries, tool arguments/result
 
 **v0.1.3 development release.** Local and read-only, with no model API key or additional model calls.
 
-## 0.1.3 changes
+## Latest update
 
-- Drag a range across the overview to highlight multiple records; reverse dragging, clear, and Escape are supported.
-- A Token panel shows cumulative/latest-request counts, cache ratio, context usage, and recorded turn-average output rate.
-- Merge complementary message mirrors and repeated usage snapshots while retaining source references; distinct tool results stay separate.
+**0.1.3:** stable Codex turn/tool-step numbering, range selection and compact session/Token/context statistics, and live updates while reading pinned records. See the [changelog](CHANGELOG.md).
 
-![Range selection and Token statistics, synthetic data](docs/media/demo-selection.png)
-
-Pure generation throughput requires generation timing, which ordinary logs may not save. It stays unavailable; turn-average rate includes tools and waiting. Existing installations need a rebuild/install and desktop loading of the new version.
+![Range selection and statistics, synthetic data](docs/media/demo-selection.png)
 
 ## Already installed and restarted? Open it here
 

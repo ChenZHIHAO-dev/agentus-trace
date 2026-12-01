@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import type { TraceDetailDTO, TraceKind, TraceStatus, TraceMetricsDTO, TokenUsageDTO } from "../../core/contracts.ts";
 
+import { TraceStatistics } from "../../core/statistics.js";
+import type { EventContribution } from "../../core/statistics.js";
+import type { TurnTimingDTO } from "../../core/contracts.js";
 import { tokenUsage, turnTiming } from "../../core/metrics.js";
 
 type Row = Record<string, unknown>;
-interface Scope { index: number; id: string; explicit: boolean; ended: boolean; }
-interface Entry { detail: TraceDetailDTO; scope: Scope; forms: Set<string>; text: string; phase: string; lastLine: number; bytes: number; providerTurn?: string; toolKey?: string; itemKeys: Set<string>; itemId?: string; }
+interface Scope { index: number; id: string; explicit: boolean; ended: boolean; number?: number; steps?: number; timing?: TurnTimingDTO; }
+interface Entry { contribution?: EventContribution; detail: TraceDetailDTO; scope: Scope; forms: Set<string>; text: string; phase: string; lastLine: number; bytes: number; providerTurn?: string; toolKey?: string; itemKeys: Set<string>; itemId?: string; }
 const TEXT_BYTES = 256 * 1024;
 const OPAQUE_KEYS = new Set(["encrypted_content", "encryptedContent", "signature", "thought_signature", "thoughtSignature", "base64", "bytes", "blob"]);
 const OPAQUE_TYPES = new Set(["encrypted_reasoning", "encrypted_content", "input_image", "output_image", "image", "input_audio", "output_audio", "audio", "video"]);
@@ -123,10 +126,11 @@ export class CodexNormalizer {
   private totalBytes = 0;
   private contextModel = "";
   private metrics: TraceMetricsDTO = {};
+  private readonly statistics = new TraceStatistics();
   private turnTokens = new Map<string, TokenUsageDTO>();
   private usageRecords = new Map<string, Entry>();
   private lastUsage?: { fingerprint: string; entry: Entry; scope: Scope };
-  getMetrics(): TraceMetricsDTO { return structuredClone(this.metrics); }
+  getMetrics(): TraceMetricsDTO { return { ...structuredClone(this.metrics), statistics: this.statistics.snapshot() }; }
   constructor(private readonly sessionId: string, maxEvents = 3_000) {
     this.maxEvents = Number.isFinite(maxEvents) ? Math.min(10_000, Math.max(1, Math.trunc(maxEvents))) : 3_000;
   }
@@ -164,9 +168,11 @@ export class CodexNormalizer {
       entry.detail.event.status = kind.includes("abort") || kind.includes("cancel") ? "cancelled" : kind.includes("failed") ? "failed" : "recorded";
       entry.detail.event.durationMs = duration(payload);
       const timing = turnTiming(scope.id, duration(payload), payload.time_to_first_token_ms, this.turnTokens.get(scope.id)?.outputTokens);
+      timing.turnNumber = scope.number;
       entry.detail.event.timing = timing;
       entry.detail.event.tokens = this.turnTokens.get(scope.id);
       entry.detail.event.tokenScope = "turn";
+      this.statistics.completeTurn(timing, scope.timing); scope.timing = timing;
       this.metrics.lastCompletedTurn = timing;
       return;
     }
@@ -246,6 +252,7 @@ export class CodexNormalizer {
   private enforceBounds(): void {
     for (const entry of this.dirty) {
       if (!this.active.has(entry)) continue;
+      entry.contribution = this.statistics.updateEvent(entry.detail.event, entry.contribution);
       this.totalBytes -= entry.bytes;
       entry.bytes = encoder.encode(printable(entry.detail)).length;
       this.totalBytes += entry.bytes;
@@ -293,6 +300,9 @@ export class CodexNormalizer {
         this.current.id = id || "turn:" + line; this.current.explicit = Boolean(id);
         for (const entry of this.entries) if (entry.scope === this.current) entry.detail.event.turnId = this.current.id;
       } else this.current = { index: ++this.scopeIndex, id: id || "turn:" + line, explicit: Boolean(id), ended: false };
+      if (!this.current.number) this.current.number = this.statistics.registerTurn();
+      // 编号在完整来源遍历时固定；分页、筛选与折叠均不重新编号。
+      for (const entry of this.entries) if (entry.scope === this.current) entry.detail.event.turnNumber = this.current.number;
       if (id) this.turns.set(id, this.current);
     } else if (user && this.current.ended) this.current = { index: ++this.scopeIndex, id: "turn:" + line, explicit: false, ended: false };
     return this.current;
@@ -300,7 +310,7 @@ export class CodexNormalizer {
   private add(scope: Scope, kind: TraceKind, title: string, value: unknown, record: unknown, line: number, recordType: string, timestamp: string): Entry {
     const projected = project(value);
     const entry: Entry = {
-      detail: { event: { id: this.sessionId + ":line:" + line, sessionId: this.sessionId, turnId: scope.id, kind, title, preview: preview(projected.value), timestamp, status: "recorded", actor: kind === "user" ? "user" : this.sessionId, rawRefs: [] }, raw: [] },
+      detail: { event: { id: this.sessionId + ":line:" + line, sessionId: this.sessionId, turnId: scope.id, turnNumber: scope.number, kind, title, preview: preview(projected.value), timestamp, status: "recorded", actor: kind === "user" ? "user" : this.sessionId, rawRefs: [] }, raw: [] },
       scope, forms: new Set(), text: "", phase: "", lastLine: line, bytes: 0, itemKeys: new Set(),
     };
     entry.detail.output = projected.value;
@@ -377,7 +387,7 @@ export class CodexNormalizer {
         (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000);
     });
     if (existing) { this.attach(existing, source, line, form.split(":")[0]!); existing.forms.add(representation); if (itemId) { this.itemIds.set(itemKey, existing); existing.itemKeys.add(itemKey); existing.itemId = itemId; } return true; }
-    const title = role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : role === "system" ? "系统消息" : role === "context" ? "开发者消息" : "助手回复";
+    const title = role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : role === "system" ? "系统消息" : role === "context" ? "开发者消息" : "Agent 回复";
     const e = this.add(scope, role, title, content, source, line, form.split(":")[0]!, timestamp);
     e.text = fingerprint; e.phase = phase; e.providerTurn = providerTurn || undefined; e.forms.add(representation);
     if (itemId) { this.itemIds.set(itemKey, e); e.itemKeys.add(itemKey); e.itemId = itemId; }
@@ -389,7 +399,7 @@ export class CodexNormalizer {
     if (!entry) {
       entry = this.add(scope, "tool", name || "工具调用（名称未记录）", "", source, line, recordType, timestamp);
       entry.detail.event.id = this.sessionId + ":scope:" + scope.index + ":call:" + encodeURIComponent(callId);
-      entry.detail.event.callId = callId; entry.detail.event.status = "unknown";
+      entry.detail.event.callId = callId; entry.detail.event.stepNumber = scope.steps = (scope.steps ?? 0) + 1; entry.detail.event.status = "unknown";
       entry.detail.output = undefined; entry.toolKey = key; this.tools.set(key, entry);
     } else this.attach(entry, source, line, recordType);
     if (name) { entry.detail.event.toolName = name; entry.detail.event.title = name; }

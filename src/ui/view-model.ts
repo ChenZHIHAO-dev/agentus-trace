@@ -87,15 +87,16 @@ export function reconcileTimelineWindow(
 
 
 export type OverviewLayout = "time" | "turn" | "call";
-export interface TurnGroup { id: string; number: number; events: TraceEventDTO[]; }
+export interface TurnGroup { id: string; number?: number; events: TraceEventDTO[]; }
 
-/** 序号只对应当前窗口；原始 turnId 始终保留，不猜全会话的轮次编号。 */
+/** 只采用服务端完整来源的稳定序号；缺少回合边界时保持未标识。 */
 export function groupTurns(events: TraceEventDTO[]): TurnGroup[] {
   const groups = new Map<string, TurnGroup>();
   for (const event of events) {
     const id = event.turnId || "__unscoped__";
     let group = groups.get(id);
-    if (!group) { group = { id, number: groups.size + 1, events: [] }; groups.set(id, group); }
+    if (!group) { group = { id, number: event.turnNumber, events: [] }; groups.set(id, group); }
+    group.number ??= event.turnNumber;
     group.events.push(event);
   }
   return [...groups.values()];
@@ -137,4 +138,21 @@ export function rangeEventIds(items: OverviewItem[], from: number, to: number): 
   if (!Number.isFinite(from) || !Number.isFinite(to)) return [];
   const left = Math.max(0, Math.min(from, to)), right = Math.min(100, Math.max(from, to));
   return items.filter(item => item.left <= right && item.left + item.width >= left).map(item => item.event.id);
+}
+
+/** 概览只投影当前加载窗口，不能把窗口内两组误报为整段聊天两回合。 */
+export function turnWindowLabel(events: TraceEventDTO[]): string {
+  const numbers = [...new Set(events.flatMap(event => event.turnNumber === undefined ? [] : [event.turnNumber]))].sort((a, b) => a - b);
+  if (!numbers.length) return "当前窗口 · 回合标识未记录";
+  return "当前窗口 · " + (numbers.length === 1 ? `第 ${numbers[0]} 回合` : `第 ${numbers[0]}–${numbers.at(-1)} 回合`);
+}
+
+/** 固定阅读位置仍更新行并接收连续新尾部；窗口断开或满额时保留旧位置，由新增提示导航。 */
+export function refreshPinnedWindow(current: TraceEventDTO[], incoming: TraceEventDTO[]): TraceEventDTO[] {
+  const updates = new Map(incoming.map(event => [event.id, event]));
+  const result = current.map(event => updates.get(event.id) ?? event);
+  const anchor = incoming.findIndex(event => event.id === current.at(-1)?.id);
+  const seen = new Set(result.map(event => event.id));
+  if (anchor >= 0) for (const event of incoming.slice(anchor + 1)) if (!seen.has(event.id)) { result.push(event); seen.add(event.id); }
+  return result.slice(0, MAX_VISIBLE_EVENTS);
 }

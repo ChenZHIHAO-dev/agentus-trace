@@ -313,3 +313,52 @@ test("上下文重估不覆盖明确请求Token，旧来源快照保留来源标
   const legacy = ingest([event("token_count", { info: { last_token_usage: { total_tokens: 100 } } })]);
   assert.equal(legacy.getMetrics().lastRequestSource, "snapshot");
 });
+
+test("执行中多条提问属于同一Codex回合，工具步骤只数一次并在新回合重置", () => {
+  const n = ingest([
+    event("task_started", { turn_id: "a" }), event("user_message", { message: "initial" }), event("user_message", { message: "steer" }),
+    response("function_call", { name: "read", call_id: "one", arguments: "{}" }), response("function_call_output", { call_id: "one", output: "ok" }),
+    response("function_call", { name: "write", call_id: "two", arguments: "{}" }), event("task_complete", { turn_id: "a" }),
+    event("task_started", { turn_id: "b" }), response("function_call", { name: "read", call_id: "one", arguments: "{}" }),
+  ]);
+  const calls = n.snapshot().filter(d => d.event.callId);
+  assert.deepEqual(calls.map(d => [d.event.turnNumber, d.event.stepNumber]), [[1, 1], [1, 2], [2, 1]]);
+  assert.equal(n.getMetrics().statistics?.turns, 2); assert.equal(n.getMetrics().statistics?.userMessages, 2);
+  assert.equal(n.getMetrics().statistics?.toolCalls, 3);
+});
+
+test("详情有界淘汰后仍保留来源累计统计与稳定回合编号", () => {
+  const n = new CodexNormalizer("synthetic", 6); let line = 0;
+  for (let turn = 1; turn <= 10; turn++) {
+    const id = "turn-" + turn;
+    n.ingest(event("task_started", { turn_id: id }), ++line);
+    n.ingest(event("user_message", { message: "question-" + turn }), ++line);
+    n.ingest(response("function_call", { name: "read", call_id: "call", arguments: "{}" }), ++line);
+    n.ingest(response("function_call_output", { call_id: "call", output: "ok", duration_ms: 10 }), ++line);
+    n.ingest({ type: "token_usage_record", payload: { thread_id: "synthetic", turn_id: id, response_id: "r", usage: { output_tokens: 20 }, turn_token_usage: { output_tokens: 20 } } }, ++line);
+    n.ingest(event("task_complete", { turn_id: id, duration_ms: 1000, time_to_first_token_ms: 200 }), ++line);
+  }
+  const stats = n.getMetrics().statistics!;
+  assert.equal(stats.turns, 10); assert.equal(stats.userMessages, 10); assert.equal(stats.toolCalls, 10); assert.equal(stats.modelRequests, 10);
+  assert.equal(stats.endedTurns, 10); assert.equal(stats.turnDurationMs, 10000); assert.equal(stats.toolDurationMs, 100);
+  assert.equal(stats.averageTtftMs, 200); assert.equal(stats.averageOutputTokensPerSecond, 20);
+  assert.equal(n.snapshot().length, 6); assert.deepEqual(n.snapshot().map(d => d.event.turnNumber), [9, 10, 10, 10, 10, 10]);
+});
+
+test("重复请求/完成通知只计一次，修订计时应用差额", () => {
+  const n = new CodexNormalizer("synthetic");
+  const usage = { type: "token_usage_record", payload: { thread_id: "synthetic", turn_id: "t", response_id: "r", usage: { output_tokens: 20 }, turn_token_usage: { output_tokens: 20 } } };
+  n.ingest(usage, 1); n.ingest(usage, 2);
+  n.ingest(event("task_complete", { turn_id: "t", duration_ms: 1000, time_to_first_token_ms: 100 }), 3);
+  n.ingest(event("task_complete", { turn_id: "t", duration_ms: 2000, time_to_first_token_ms: 200 }), 4);
+  const stats = n.getMetrics().statistics!;
+  assert.equal(stats.turns, 1); assert.equal(stats.modelRequests, 1); assert.equal(stats.endedTurns, 1);
+  assert.equal(stats.turnDurationMs, 2000); assert.equal(stats.averageTtftMs, 200); assert.equal(stats.averageOutputTokensPerSecond, 10);
+});
+
+test("缺少回合证据时不虚构回合编号，无调用ID的孤立返回不冒充额外步骤", () => {
+  const n = ingest([response("message", { role: "user", content: [{ type: "text", text: "legacy" }] }), response("function_call_output", { id: "orphan", name: "read", output: "ok" })]);
+  assert.ok(n.snapshot().every(d => d.event.turnNumber === undefined));
+  assert.equal(n.getMetrics().statistics?.turns, 0); assert.equal(n.getMetrics().statistics?.toolCalls, 0);
+  assert.equal(n.getMetrics().statistics?.toolDurationMs, undefined);
+});
