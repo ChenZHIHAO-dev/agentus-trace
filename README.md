@@ -174,3 +174,20 @@ node "$HOME/.codex/agentus-trace/update.mjs"
 [使用与排查](docs/USAGE.md) · [开发说明与代码层级](docs/DEVELOPMENT.md) · [参与开发](CONTRIBUTING.md) · [Logo](docs/BRAND.md) · [源码](https://github.com/ChenZHIHAO-dev/agentus-trace/tree/main/src) · [CHANGELOG](CHANGELOG.md)
 
 运行时为 TypeScript + Node.js，界面采用原生 DOM/CSS 与 MCP Apps 宿主桥。源码公开，原创材料采用 [PolyForm Noncommercial 1.0.0](LICENSE)。第三方材料保留各自许可，见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。
+
+
+## 卸载与无插件对照
+
+0.1.8+安装后，Windows PowerShell可在任意目录运行：
+
+~~~powershell
+node "$env:USERPROFILE\.codex\agentus-trace\uninstall.mjs"
+~~~
+
+macOS：`node "$HOME/.codex/agentus-trace/uninstall.mjs"`。自定义CODEX_HOME使用固定安装目录中的卸载程序。
+
+**旧版没有uninstall.mjs，不用先升级再卸载：** 下载并解压0.1.8+的预构建ZIP，先 `cd "实际解压目录"`，然后 `node dist/uninstall.mjs`。源码根目录也可运行 `node scripts/uninstall.mjs`。
+
+程序通过官方CLI删除本插件/缓存与自有市场，检查所有权和路径边界后删除CODEX_HOME/agentus-trace固定目录，最后验证并打印“卸载并验证成功”。聊天、账号、模型配置和其他插件保留；Codex可能保留自己的禁用状态记录。不会删除下载源码或整个.codex目录，不强杀进程；若占用则待其他任务结束、完整退出桌面后重试。
+
+做无插件对照时：关闭轨迹标签→卸载成功→完整退出桌面并等旧主进程结束→重新启动一次让卸载生效→再测试退出后立即重开。卸载磁盘文件不等于当前已加载进程立即消失。若此时仍出现同栈异常，说明宿主在未加载本插件时也能触发；单次结果不证明插件此前对时序毫无影响。测试结束可按原安装步骤重新安装。

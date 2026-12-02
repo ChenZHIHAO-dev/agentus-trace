@@ -275,3 +275,20 @@ macOS：`node "$HOME/.codex/agentus-trace/update.mjs"`。`--check`只检查；`-
 首次流式遍历所选日志，之后明文增量、压缩变化回放。每会话最近3000事件/8MiB详情，单文本256KiB、UI每段50000字符；更早或被省略内容不会自动回读。服务实例/缓存有上限，不承诺跨窗口单进程。
 
 已验证Windows当前聊天的原生入口和真实记录。跨聊天恢复、多窗口、macOS桌面仍需独立实测。
+
+
+## 卸载与无插件对照
+
+0.1.8+安装后，Windows PowerShell可在任意目录运行：
+
+~~~powershell
+node "$env:USERPROFILE\.codex\agentus-trace\uninstall.mjs"
+~~~
+
+macOS：`node "$HOME/.codex/agentus-trace/uninstall.mjs"`。自定义CODEX_HOME使用固定安装目录中的卸载程序。
+
+**旧版没有uninstall.mjs，不用先升级再卸载：** 下载并解压0.1.8+的预构建ZIP，先 `cd "实际解压目录"`，然后 `node dist/uninstall.mjs`。源码根目录也可运行 `node scripts/uninstall.mjs`。
+
+程序通过官方CLI删除本插件/缓存与自有市场，检查所有权和路径边界后删除CODEX_HOME/agentus-trace固定目录，最后验证并打印“卸载并验证成功”。聊天、账号、模型配置和其他插件保留；Codex可能保留自己的禁用状态记录。不会删除下载源码或整个.codex目录，不强杀进程；若占用则待其他任务结束、完整退出桌面后重试。
+
+做无插件对照时：关闭轨迹标签→卸载成功→完整退出桌面并等旧主进程结束→重新启动一次让卸载生效→再测试退出后立即重开。卸载磁盘文件不等于当前已加载进程立即消失。若此时仍出现同栈异常，说明宿主在未加载本插件时也能触发；单次结果不证明插件此前对时序毫无影响。测试结束可按原安装步骤重新安装。

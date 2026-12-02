@@ -174,3 +174,16 @@ Original logs, databases, model and authentication settings remain read-only. No
 [Usage](docs/USAGE.md) · [Development and code layout](docs/DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md) · [Brand](docs/BRAND.md) · [Source](https://github.com/ChenZHIHAO-dev/agentus-trace/tree/main/src) · [CHANGELOG](CHANGELOG.md)
 
 Runtime: TypeScript + Node.js, native DOM/CSS and the MCP Apps bridge. Source available under [PolyForm Noncommercial 1.0.0](LICENSE). Third-party materials retain their licenses; see [notices and references](THIRD_PARTY_NOTICES.md).
+
+
+## Uninstall
+
+From 0.1.8+, run `node "$HOME/.codex/agentus-trace/uninstall.mjs"` on macOS, or in Windows PowerShell:
+
+~~~powershell
+node "$env:USERPROFILE\.codex\agentus-trace\uninstall.mjs"
+~~~
+
+Older installations have no fixed uninstaller. Download and extract the 0.1.8+ prebuilt ZIP, cd into its scripts/dist folder, then run `node dist/uninstall.mjs`; upgrading first is unnecessary. The installer uses Codex CLI to remove this plugin/cache/owned marketplace and checks ownership before deleting its fixed directory. Chat/account files and other plugins are retained. It reports success only after checks; close desktop after tasks finish if files are occupied. No process is killed.
+
+For a plugin-free relaunch test, close trace tabs, uninstall, fully quit desktop, wait for its old process to exit, and start it once before testing immediate quit/relaunch. Current in-memory code is not unloaded just by removing files.

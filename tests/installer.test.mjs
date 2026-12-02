@@ -49,7 +49,7 @@ async function fixture(t) {
     await rm(directory, { recursive: true, force: true });
   });
   const download = path.join(directory, "download space & chars"), home = path.join(directory, "codex-home");
-  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", ".mcp.json", "scripts/install.mjs", "scripts/install-support.mjs", "scripts/distribution.mjs", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/update.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
+  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", ".mcp.json", "scripts/install.mjs", "scripts/install-support.mjs", "scripts/distribution.mjs", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/update.mjs", "dist/uninstall.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
     const target = path.join(download, file); await mkdir(path.dirname(target), { recursive: true }); await copyFile(file, target);
   }
   const info = JSON.parse(await readFile(".codex-plugin/plugin.json", "utf8"));
