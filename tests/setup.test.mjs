@@ -56,17 +56,20 @@ exit 0
 });
 
 
-test("source updater delegates to installed updater and preserves developer files", async () => {
-  const home = await mkdtemp(join(tmpdir(), "agentus-source-update-test-"));
-  try {
-    const {mkdir} = await import("node:fs/promises");
-    await mkdir(join(home,"agentus-trace"));
+test("source updater builds its current entry instead of invoking an obsolete installed updater", async () => {
+  const home=await mkdtemp(join(tmpdir(),"agentus-source-update-test-"));
+  try{
+    const {mkdir,copyFile}=await import("node:fs/promises");
+    for(const folder of ["scripts","dist","node_modules/esbuild","data/agentus-trace"])await mkdir(join(home,folder),{recursive:true});
+    await copyFile(resolve("scripts/update.mjs"),join(home,"scripts/update.mjs"));
+    await copyFile(resolve("scripts/install-support.mjs"),join(home,"scripts/install-support.mjs"));
+    await writeFile(join(home,"data/agentus-trace/update.mjs"),"throw Error('obsolete updater invoked')");
+    await writeFile(join(home,"node_modules/esbuild/package.json"),"{}");
     await writeFile(join(home,"developer-source.txt"),"keep local changes");
-    await writeFile(join(home,"agentus-trace/update.mjs"),"console.log('DELEGATED:'+process.argv.slice(2).join(','))");
-    const result=spawnSync(process.execPath,[resolve("scripts/update.mjs"),"--check"],{encoding:"utf8",env:{...process.env,CODEX_HOME:home},windowsHide:true});
-    assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/DELEGATED:--check/);
-    assert.equal(await readFile(join(home,"developer-source.txt"),"utf8"),"keep local changes");
-    const menu=spawnSync(process.execPath,[resolve("dist/manage.mjs")],{input:"0\n",encoding:"utf8",env:{...process.env,CODEX_HOME:home},windowsHide:true});
+    await writeFile(join(home,"scripts/build.mjs"),"import {writeFileSync} from 'node:fs'; writeFileSync(new URL('../dist/update.mjs',import.meta.url),\"console.log('FRESH:'+process.argv.slice(2).join(','))\");");
+    const r=spawnSync(process.execPath,[join(home,"scripts/update.mjs"),"--check"],{encoding:"utf8",env:{...process.env,CODEX_HOME:join(home,"data")},windowsHide:true});
+    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/FRESH:--source,--check/);assert.equal(await readFile(join(home,"developer-source.txt"),"utf8"),"keep local changes");
+    const menu=spawnSync(process.execPath,[resolve("dist/manage.mjs")],{input:"0\n",encoding:"utf8",env:{...process.env,CODEX_HOME:join(home,"data")},windowsHide:true});
     assert.equal(menu.status,0,menu.stderr);assert.match(menu.stdout,/\[1\].*\n.*\[2\].*\n.*\[3\]/);assert.match(menu.stdout,/只输入一个数字/);
   }finally{await rm(home,{recursive:true,force:true});}
 });

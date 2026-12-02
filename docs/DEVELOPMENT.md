@@ -258,7 +258,7 @@ view-model的mergeEventWindow优先使用同来源sequence；groupTurns只合并
 
 ## 维护入口与文件所有权
 
-Windows setup.ps1负责最新包下载/校验/临时解压，临时目录在finally清理，保存恢复ProgressPreference避免PowerShell进度渲染残片；manage.mjs竖排菜单负责分发动作，更新始终调用查询远端的更新器。scripts/update.mjs为源码维护入口，优先使用已安装固定更新器，否则使用/构建dist/update.mjs。更新优先使用验证成功后复制的固定更新器，其内联版本来自已验证安装；没有固定更新器时包内入口按未验证安装处理，不把源码包VERSION当作安装版本。
+Windows setup.ps1负责最新包下载/校验/临时解压，临时目录在finally清理，保存恢复ProgressPreference避免PowerShell进度渲染残片；manage.mjs竖排菜单负责分发动作，更新始终调用查询远端的更新器。scripts/update.mjs为源码维护入口，按需安装锁定依赖，构建当前dist/update.mjs并以--source读取安装版本，不再调用旧固定更新器。更新优先使用验证成功后复制的固定更新器，其内联版本来自已验证安装；没有固定更新器时包内入口按未验证安装处理，不把源码包VERSION当作安装版本。
 
 安装只将白名单文件放入CODEX_HOME/agentus-trace/marketplace，由Codex CLI管理版本缓存。卸载只管理这两处及登记；从不追踪或自动删除任意源码/手动ZIP。npm依赖缓存属于用户环境。目录与使用命令统一见README，不复制版本化旧命令。
 

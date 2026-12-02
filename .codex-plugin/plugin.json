@@ -1,6 +1,6 @@
 {
   "name": "agentus-trace",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "在聊天旁边查看 Codex 执行轨迹、工具参数和结果。",
   "mcpServers": "./.mcp.json",
   "license": "PolyForm-Noncommercial-1.0.0"
