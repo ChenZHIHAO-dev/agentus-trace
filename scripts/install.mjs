@@ -37,7 +37,7 @@ async function install() {
     execute(npm.command, [...npm.args, "ci", "--ignore-scripts"]);
     execute(process.execPath, [path.join(root, "scripts/build.mjs")]);
   } else console.log("检测到预构建插件包，跳过依赖下载和构建。");
-  for (const file of ["server.mjs", "viewer.html", "verify-plugin.mjs", "update.mjs", "uninstall.mjs", "THIRD_PARTY_LICENSES.txt"]) {
+  for (const file of ["server.mjs", "viewer.html", "verify-plugin.mjs", "update.mjs", "uninstall.mjs", "manage.mjs", "THIRD_PARTY_LICENSES.txt"]) {
     if (!existsSync(path.join(root, "dist", file))) throw new Error("缺少运行文件dist/" + file + "，请下载完整插件ZIP或完整源码。");
   }
   step(3, "📁 准备固定安装源");
@@ -45,7 +45,7 @@ async function install() {
   // 安装源与下载目录分离；宿主缓存仍通过官方CLI管理，不直接写缓存。
   const marketplace = prepareOnly ? path.join(root, ".local/install-marketplace") : path.join(codexHome, "agentus-trace/marketplace");
   const plugin = path.join(marketplace, "plugins/agentus-trace");
-  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/update.mjs", "dist/uninstall.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
+  for (const file of [...PUBLIC_FILES, ".codex-plugin/plugin.json", "dist/server.mjs", "dist/viewer.html", "dist/verify-plugin.mjs", "dist/update.mjs", "dist/uninstall.mjs", "dist/manage.mjs", "dist/THIRD_PARTY_LICENSES.txt"]) {
     const target = path.join(plugin, file); await mkdir(path.dirname(target), { recursive: true });
     await copyFile(path.join(root, file), target);
   }

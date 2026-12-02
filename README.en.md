@@ -22,6 +22,18 @@ A local, read-only desktop plugin. Open “Agent 执行轨迹” in the Codex ch
 
 ![Process view and evidence inspector, synthetic records](docs/media/demo-process.png)
 
+## One-command manager (Windows, 0.1.9+)
+
+Run in PowerShell, then choose Install, Update, Uninstall, or Status:
+
+~~~powershell
+irm https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/scripts/setup.ps1 | iex
+~~~
+
+Alternatively, double-click `Agentus Trace.cmd` in a prebuilt archive to open the same menu. Close the manager before deleting its downloaded folder.
+
+This executes the project-owned bootstrap. You can [inspect it first](scripts/setup.ps1). It checks Node.js 24+, downloads the latest release (including prereleases), verifies SHA256, extracts into a temporary directory and cleans up afterward. It leaves system execution policy unchanged. A sharing violation during uninstall waits up to 60 seconds for you to fully quit Codex; keep Codex closed until completion. The plugin remains an embedded tool, not a separate always-running app. macOS native management remains pending.
+
 ## Quick start
 
 The simplified installer below requires **0.1.5+**, **Node.js 24+**, and ChatGPT/Codex desktop supporting local MCP Apps conversation views. It checks the Codex CLI automatically. Windows checks PATH, the regular desktop install location and the current user's Store registration; macOS requires the CLI on PATH.

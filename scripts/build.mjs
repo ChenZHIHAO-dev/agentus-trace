@@ -28,6 +28,7 @@ const verifier = await build({ absWorkingDir: root, entryPoints: ["scripts/verif
   banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' } });
 const updater = await build({ absWorkingDir: root, entryPoints: ["src/updates/cli.ts"], outfile: "dist/update.mjs", bundle: true, platform: "node", target: "node24", format: "esm", metafile: true });
 await build({ absWorkingDir: root, entryPoints: ["scripts/uninstall.mjs"], outfile: "dist/uninstall.mjs", bundle: true, platform: "node", target: "node24", format: "esm", metafile: true });
+await build({ absWorkingDir: root, entryPoints: ["scripts/manage.mjs"], outfile: "dist/manage.mjs", bundle: true, platform: "node", target: "node24", format: "esm" });
 // 分发的单文件服务包含依赖实现，随产物保留实际打包依赖的完整许可。
 const packages = new Map();
 for (const input of [...Object.keys(ui.metafile.inputs), ...Object.keys(server.metafile.inputs), ...Object.keys(verifier.metafile.inputs), ...Object.keys(updater.metafile.inputs)]) {

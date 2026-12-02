@@ -22,6 +22,18 @@ Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右�
 
 ![任务过程与证据详情，人工合成记录](docs/media/demo-process.png)
 
+## 一条命令管理（Windows，0.1.9+）
+
+在PowerShell运行下面一条命令，按菜单选择“安装、更新、卸载、查看位置”。不用手动下载、解压或cd：
+
+~~~powershell
+irm https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/scripts/setup.ps1 | iex
+~~~
+
+也可以下载预构建ZIP后双击 `Agentus Trace.cmd` 打开同一管理菜单。操作完成后关闭管理窗口，再删除下载目录。
+
+该命令执行本仓库的[启动脚本](scripts/setup.ps1)，可先查看源码。脚本检查Node.js 24+，自动选择最新发行版（含预发布），下载并核对SHA256，在临时目录解压运行管理器，结束后清理临时文件；不修改系统执行策略。卸载遇到文件占用会提示保持Codex关闭，并等待最多60秒自动继续，其他错误立即报告。日常仍在Codex内使用插件，管理器不常驻。macOS原生操作待实机测试。
+
 ## 快速入手
 
 以下简化安装适用于 **0.1.5+**。需要 **Node.js 24+**，以及支持本地 MCP Apps 会话视图的 ChatGPT/Codex 桌面版本。安装器会检查 Codex CLI；Windows 自动检查 PATH、常规桌面安装位置和当前用户的 Store 登记，macOS 需有 PATH 中的 Codex CLI。

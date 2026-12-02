@@ -1,6 +1,7 @@
 // 分发说明、资产使用同一白名单；不递归复制仓库或本地配置。
 export const PUBLIC_FILES = [
   "LICENSE",
+  "Agentus Trace.cmd",
   "README.md",
   "README.en.md",
   "CHANGELOG.md",
