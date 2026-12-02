@@ -14,7 +14,10 @@ try {
     if (!/^[0-9a-f-]{36}$/.test(job) || !expected) throw new Error("更新任务参数无效。");
     await saveUpdateJob({ id: job, version: expected, state: "running", pid: process.pid, message: "正在下载、校验并安装…" });
   }
-  await updatePlugin({ checkOnly: values.check, codex: values.codex, expectedVersion: expected, captureOutput: !!job });
+  // 固定更新器仅在安装验证成功后复制，其内联版本才是已验证的安装版本。
+  // 下载/源码包中的dist更新器不能把包版本当成已安装版本。
+  const currentVersion = path.basename(location) === "agentus-trace" ? undefined : "0.0.0";
+  await updatePlugin({ currentVersion, checkOnly: values.check, codex: values.codex, expectedVersion: expected, captureOutput: !!job });
   if (job) await saveUpdateJob({ id: job, version: expected!, state: "succeeded", message: "更新已安装并验证。待任务结束后重新载入桌面以使用新版。" });
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);

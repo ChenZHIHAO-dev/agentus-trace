@@ -69,6 +69,8 @@
 
 ### 在顶部框选多条记录
 
+概览默认按“记录”紧凑排列，只使用当前已加载窗口。真实“时间”视图保留跨小时/隔夜空隙，并非预留未加载记录。Ctrl+滚轮或＋/−缩放，横向滚动查看，“适配窗口”重置；不增加日志读取量。界面最多300条，服务最多保留最近3000事件/8MiB详情，加载更早只在保留范围分页，累计统计不受缩放影响。
+
 在“输入／模型／工具”三轨中按下鼠标并水平拖动，松开后选中记录高亮、其他记录淡化。支持反向拖选，普通点击仍选单条。点击“清除框选”或按Esc恢复。普通追加不会把新记录加入旧选区；回到最新、换聊天或换来源会清除选区。
 
 框选会转到轨迹并展开包含选中记录的组。范围内只累加明确模型请求的Token，累计快照和整轮计数不重复加入。
@@ -134,17 +136,9 @@
 
 ## 首次安装：选择下载方式
 
-0.1.5+ 源码和预构建包共用一个入口，自动安装并验证。Node.js 24+ 是运行依赖。安装器自动检查Codex CLI；Windows会检查PATH、常规桌面安装和当前用户Store登记。macOS需有PATH中的CLI。缺少时会明确提示；自定义CLI可用node scripts/install.mjs --codex "完整入口路径"指定。
+安装、旧版迁移、更新、卸载均以[README快速入手](../README.md#快速入手)为准。Windows推荐同一条管理命令，选[1]安装、[2]更新、[3]卸载、[4]查看版本/位置。它不要求旧版已存在更新脚本。
 
-| 下载内容 | 操作 |
-| --- | --- |
-| Release附件 `agentus-trace-<版本>.zip` | 解压 → `cd "实际解压目录"` → `node scripts/install.mjs`；[逐步示例](../README.md#方法二下载-release-插件包安装) |
-| 克隆源码 | `git clone` → `cd agentus-trace` → `node scripts/install.mjs`；已在仓库根目录则只运行最后一条 |
-| 已下载源码ZIP | 在含package.json/src/scripts的目录运行node scripts/install.mjs |
-
-源码方式自动调用npm的JS入口安装锁定依赖并构建，不经过npm.ps1，默认步骤不需要更改PowerShell执行策略。预构建包跳过构建，不需要npm或Python。安装器按脚本自身路径定位文件，不使用终端工作目录猜项目根。
-
-完整命令及可复制智能体指令见[中文快速入手](../README.md#快速入手)和[English quick start](../README.en.md#quick-start)。
+喜欢下载源码的用户，进入源码根运行node scripts/install.mjs；预构建ZIP解压后双击Agentus Trace.cmd或运行同一安装器。Source code不是预构建包。Node24+必需，源码构建还需随Node提供的npm；安装器不会改PowerShell全局执行策略。
 
 ### 怎样确认成功
 
@@ -251,29 +245,11 @@ npm run preview -- --home "/path/to/.codex" --session <聊天ID> --port 0
 
 ## 更新与读取范围
 
-**首次安装、旧版迁移、以后更新是三个阶段。** 源码下载后必须运行安装器；git pull只更新源码。旧版0.1.5没有固定更新脚本。
+[完整更新决策表](../README.md#如何更新先区分插件与源码)。Windows统一入口选[2]可从旧版迁移，不依赖旧版按钮或脚本。右上角提供的固定update.mjs命令更新运行副本，不会git pull或删除源码。
 
-已有源码：先 `cd "实际仓库目录"`，再 `git pull --ff-only`，成功后 `node scripts/install.mjs`。当前已经在仓库根目录时，不要再在脚本路径中加一层agentus-trace/。
+源码内node scripts/update.mjs用于更新已安装插件到最新发布；只检查加--check。要同步开发代码，先在Git仓库git pull --ff-only，再node scripts/install.mjs构建安装。只有git pull不等于运行副本已更新。源码ZIP不是Git仓库，应下载新源码后安装。
 
-看到0.1.6+的“安装并验证成功”和“以后更新”命令后，才使用固定更新器。若之前报过MODULE_NOT_FOUND、后来安装已成功，先前报错不代表后一次安装失败，无需重复安装来消除历史输出。
-
-0.1.6+已安装用户在任何目录运行：
-
-~~~powershell
-node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"
-~~~
-
-macOS：`node "$HOME/.codex/agentus-trace/update.mjs"`。`--check`只检查；`--codex "实际CLI路径"`指定自定义CLI。自定义CODEX_HOME使用安装器打印的命令。固定入口根据自身位置使用原安装数据根，不依赖下载目录。它查询最新已发布版本（含预发布），只升级不降级。网络/限流/校验失败明确报告，不执行下载来的安装代码。
-
-面板点“已绑定”展开可看到面板版本；点击“检查更新”后显示服务版本、最新版本及更新命令。0.1.7+改用页头更新图标：打开面板时检查一次，有新版本时显示蓝色；点击后可直接安装，显示更新结果。没有额外模型调用，不自动重启桌面。旧服务仍显示旧版本，需要后续重载。
-
-旧版没有固定更新器：下载新版插件ZIP，先解压，再 `cd "实际解压目录"`，然后 `node scripts/install.mjs`。源码开发者在原Git仓库 `git pull --ff-only` 后运行 `node scripts/install.mjs`；只更新源码不等于更新已安装副本。
-
-安装源仍在同一个固定用户目录；临时下载/解压自动清理，不生成备份。Codex版本缓存由宿主管理。
-
-安装后关闭并重新打开“Agent 执行轨迹”。若桌面仍缓存旧界面/服务，待任务结束后再完整重启桌面。仅说明更新无需重启。卸载在Codex Plugins中进行；需要移除市场时使用Codex CLI的marketplace remove，不自行删除其他插件目录。
-
-只准备运行文件与本地市场而不注册：node scripts/install.mjs --prepare-only。该模式在下载目录的.local/install-marketplace产生待安装内容，不代表正式安装完成。
+更新检查远端版本、下载校验、安装验证，临时下载自动清理。自定义CODEX_HOME用实际安装路径。旧服务可能继续运行：待任务结束后完整退出桌面并等旧进程结束，再打开面板核对版本。
 
 只读sessions/archived_sessions，可选session_index.jsonl只显示标题；默认CODEX_HOME或~/.codex。不读认证、不修改日志/数据库/模型/代理，不额外调用模型。
 
@@ -284,16 +260,8 @@ macOS：`node "$HOME/.codex/agentus-trace/update.mjs"`。`--check`只检查；`-
 
 ## 卸载与无插件对照
 
-0.1.8+安装后，Windows PowerShell可在任意目录运行：
+[统一卸载步骤及保留文件表](../README.md#卸载)。Windows管理入口选[3]；源码node scripts/uninstall.mjs；预构建包node dist/uninstall.mjs。无需先把旧版升级才能卸载。
 
-~~~powershell
-node "$env:USERPROFILE\.codex\agentus-trace\uninstall.mjs"
-~~~
+卸载移除本插件登记、缓存、自有固定安装源和维护入口，验证后才打印成功。你手动下载的ZIP/源码/解压目录、node_modules、Node和npm缓存均保留，不扫描磁盘删除项目。自动下载的临时包由启动器/更新器清理。文件占用时保持Codex关闭，等待自动继续；下载空目录被终端占用时先cd离开再自行删除。
 
-macOS：`node "$HOME/.codex/agentus-trace/uninstall.mjs"`。自定义CODEX_HOME使用固定安装目录中的卸载程序。
-
-**旧版没有uninstall.mjs，不用先升级再卸载：** 下载并解压0.1.8+的预构建ZIP，先 `cd "实际解压目录"`，然后 `node dist/uninstall.mjs`。源码根目录也可运行 `node scripts/uninstall.mjs`。
-
-程序通过官方CLI删除本插件/缓存与自有市场，检查所有权和路径边界后删除CODEX_HOME/agentus-trace固定目录，最后验证并打印“卸载并验证成功”。聊天、账号、模型配置和其他插件保留；Codex可能保留自己的禁用状态记录。不会删除下载源码或整个.codex目录，不强杀进程；若占用则待其他任务结束、完整退出桌面后重试。
-
-做无插件对照时：关闭轨迹标签→卸载成功→完整退出桌面并等旧主进程结束→重新启动一次让卸载生效→再测试退出后立即重开。卸载磁盘文件不等于当前已加载进程立即消失。若此时仍出现同栈异常，说明宿主在未加载本插件时也能触发；单次结果不证明插件此前对时序毫无影响。测试结束可按原安装步骤重新安装。
+无插件对照：卸载成功→完整退出并等旧进程结束→重新启动一次→再测快速退出重开；删除磁盘文件不等于立即卸载已加载进程。

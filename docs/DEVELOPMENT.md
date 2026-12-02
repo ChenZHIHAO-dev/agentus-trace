@@ -254,3 +254,12 @@ normalizer为事件保存sequence（同一来源的首次记录位置）、稳�
 view-model的mergeEventWindow优先使用同来源sequence；groupTurns只合并相邻的host/session+turn，旧回合再次出现显示续记，不搬回更早位置。traceBlocks只按相邻工具/辅助记录折叠，不生成推测的模型请求或父子关系。trace-view只负责这一阅读投影；viewer维护每聊天的选择/展开/分页状态和按需详情，不再把DOM分组逻辑继续堆进主挂载函数。
 
 概览中的回合完成事件是时间点。event.durationMs在边界记录中表示整回合耗时，不能从完成时间再次向未来画跨度。累计Token/回合统计独立于分组和可见窗口；UI折叠不改变统计。
+
+
+## 维护入口与文件所有权
+
+Windows setup.ps1负责最新包下载/校验/临时解压，临时目录在finally清理，保存恢复ProgressPreference避免PowerShell进度渲染残片；manage.mjs竖排菜单负责分发动作，更新始终调用查询远端的更新器。scripts/update.mjs为源码维护入口，优先使用已安装固定更新器，否则使用/构建dist/update.mjs。更新优先使用验证成功后复制的固定更新器，其内联版本来自已验证安装；没有固定更新器时包内入口按未验证安装处理，不把源码包VERSION当作安装版本。
+
+安装只将白名单文件放入CODEX_HOME/agentus-trace/marketplace，由Codex CLI管理版本缓存。卸载只管理这两处及登记；从不追踪或自动删除任意源码/手动ZIP。npm依赖缓存属于用户环境。目录与使用命令统一见README，不复制版本化旧命令。
+
+概览默认按已加载事件索引排列；真实时间模式保留停顿。缩放仅改变DOM绘制宽度，选区仍使用同一轨道百分比，位置/倍率按聊天保存，不请求更多历史。Ctrl+滚轮和按钮提供缩放，横向滚动导航，适配重置。

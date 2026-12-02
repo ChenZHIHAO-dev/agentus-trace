@@ -1,6 +1,8 @@
 # Download, verify and run the manager in a disposable directory.
 # Keep this bootstrap ASCII: both PowerShell 5.1 files and irm | iex must parse it.
 $agentusSavedPreference = $ErrorActionPreference
+$agentusSavedProgress = $ProgressPreference
+$ProgressPreference = 'SilentlyContinue'
 $agentusSavedProtocol = [Net.ServicePointManager]::SecurityProtocol
 $ErrorActionPreference = 'Stop'
 $taskFolder = Join-Path ([IO.Path]::GetTempPath()) ('agentus-setup-' + [Guid]::NewGuid().ToString('N'))
@@ -13,7 +15,7 @@ try {
   $release = $releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v[0-9]+\.[0-9]+\.[0-9]+$' } | Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1
   if (-not $release) { throw 'No published release is available.' }
   $version = $release.tag_name.Substring(1)
-  Write-Host ('Downloading v' + $version + $(if ($release.prerelease) {' (prerelease)'} else {''}))
+  Write-Host ('[1/4] Downloading v' + $version + $(if ($release.prerelease) {' (prerelease)'} else {''}))
   New-Item -ItemType Directory -Path $taskFolder | Out-Null
   $zip = Join-Path $taskFolder 'plugin.zip'
   $base = 'https://github.com/ChenZHIHAO-dev/agentus-trace/releases/download/' + $release.tag_name + '/agentus-trace-' + $version
@@ -24,16 +26,19 @@ try {
   $checksum = [IO.File]::ReadAllText($checksumFile, [Text.Encoding]::ASCII)
   $expected = ($checksum -split '\s+')[0]
   if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $expected) { throw 'SHA256 verification failed. The manager was not executed.' }
+  Write-Host '[2/4] SHA256 verified. Extracting temporary package...'
   Expand-Archive -LiteralPath $zip -DestinationPath $taskFolder
   $manager = Join-Path $taskFolder ('agentus-trace-' + $version + '/dist/manage.mjs')
   if (-not (Test-Path -LiteralPath $manager)) { throw 'This release has no unified manager; version 0.1.9 or newer is required.' }
+  Write-Host '[3/4] Opening manager. No installation changes until you choose an action.'
   & node $manager
   if ($LASTEXITCODE -ne 0) { throw 'The operation did not complete. See the message above.' }
 } catch { Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red; $global:LASTEXITCODE = 1 }
 finally {
   $ErrorActionPreference = $agentusSavedPreference
+  $ProgressPreference = $agentusSavedProgress
   [Net.ServicePointManager]::SecurityProtocol = $agentusSavedProtocol
   $resolvedTask = [IO.Path]::GetFullPath($taskFolder)
   $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-  if ($resolvedTask.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($resolvedTask).StartsWith('agentus-setup-') -and (Test-Path -LiteralPath $resolvedTask)) { Remove-Item -LiteralPath $resolvedTask -Recurse -Force }
+  if ($resolvedTask.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($resolvedTask).StartsWith('agentus-setup-') -and (Test-Path -LiteralPath $resolvedTask)) { Remove-Item -LiteralPath $resolvedTask -Recurse -Force; Write-Host '[4/4] Temporary download removed. Your source folders are preserved.' }
 }

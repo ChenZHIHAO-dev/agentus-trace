@@ -185,3 +185,8 @@ html,body,#app{height:100%;min-height:0;margin:0}
 @media(max-width:680px){.at-channel{display:none}.at-trace-body{margin-left:5px;padding-left:3px}.at-tool-flow{display:block}.at-tool-input,.at-tool-output{display:block}.at-tool-output{font-size:11px}.at-tool-arrow{display:none}.at-kind-tool.at-event-trigger{height:auto;min-height:42px}.at-trace-names{flex:1}}
 
 @media(max-height:480px){.at-statusbar{display:none}.at-overview-caption{display:none}.at-overview{min-height:0;padding-top:3px;padding-bottom:3px}}
+
+.at-overview-scroller{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}.at-overview-plot{min-width:100%}
+.at-overview-zoom{float:right;display:inline-flex;gap:4px;margin-left:8px}.at-zoom-button{border:0;border-radius:3px;background:transparent;color:var(--m);font:inherit;cursor:pointer;padding:0 5px;min-height:18px}.at-zoom-button:hover{background:var(--t)}
+
+@media(max-height:480px){.at-overview-caption{display:block;font-size:0;min-height:18px}.at-overview-zoom{font-size:10px}}

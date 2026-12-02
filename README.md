@@ -10,6 +10,8 @@ Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右�
 
 ![构建检查](https://github.com/ChenZHIHAO-dev/agentus-trace/actions/workflows/check.yml/badge.svg)
 
+<p align="center">本地只读 · 当前聊天绑定 · 无额外模型调用</p>
+
 ## 功能
 
 | 视图 | 可以看到什么 |
@@ -22,33 +24,38 @@ Agentus Trace 是桌面聊天内的本地只读插件。安装后在 Codex 右�
 
 ![轨迹分组、补充消息与工具返回，人工合成记录](docs/media/demo-timeline.png)
 
-## 一条命令管理（Windows，0.1.9+）
+## 快速入手
 
-在PowerShell运行下面一条命令，按菜单选择“安装、更新、卸载、查看位置”。不用手动下载、解压或cd：
+需要 **Node.js 24+** 和支持本地MCP Apps会话视图的Codex桌面端。日常插件不需要另开软件。macOS原生仍待实机验收。
+
+### Windows：同一条命令管理所有版本（推荐）
+
+在PowerShell粘贴运行，**无需cd、下载ZIP或保留源码**：
 
 ~~~powershell
 irm https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/scripts/setup.ps1 | iex
 ~~~
 
-也可以下载预构建ZIP后双击 `Agentus Trace.cmd` 打开同一管理菜单。操作完成后关闭管理窗口，再删除下载目录。
+| 输入数字并回车 | 做什么 |
+| --- | --- |
+| **[1] 安装 / 重新安装** | 首次使用、已卸载后重新安装，安装最新发布版 |
+| **[2] 更新** | 旧版没有按钮、没有update.mjs也可用；查询远端并更新运行副本 |
+| **[3] 卸载** | 删除本插件登记、运行缓存和固定安装目录，保留开发源码 |
+| **[4] 查看位置** | 打印安装版本、固定安装目录和缓存路径 |
+| **[0] 退出** | 不更改安装 |
 
-该命令执行本仓库的[启动脚本](scripts/setup.ps1)，可先查看源码。脚本检查Node.js 24+，自动选择最新发行版（含预发布），下载并核对SHA256，在临时目录解压运行管理器，结束后清理临时文件；不修改系统执行策略。卸载遇到文件占用会提示保持Codex关闭，并等待最多60秒自动继续，其他错误立即报告。日常仍在Codex内使用插件，管理器不常驻。macOS原生操作待实机测试。
+同一入口适用于源码装过、ZIP装过、旧版及未安装的电脑。它读取最新发布（含预发布），下载→校验SHA256→临时解压→打开菜单→清理自己的临时目录。菜单前的下载不是已经安装。[启动脚本可先审阅](scripts/setup.ps1)。
 
-## 快速入手
+### 备选：下载预构建ZIP
 
-以下简化安装适用于 **0.1.5+**。需要 **Node.js 24+**，以及支持本地 MCP Apps 会话视图的 ChatGPT/Codex 桌面版本。安装器会检查 Codex CLI；Windows 自动检查 PATH、常规桌面安装位置和当前用户的 Store 登记，macOS 需有 PATH 中的 Codex CLI。
+1. 从[Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases)下载`agentus-trace-<版本>.zip`，不是自动生成的`Source code`。
+2. 解压。Windows双击其中的 **Agentus Trace.cmd**，选数字操作。
+3. macOS或命令行用户，先`cd "实际解压目录"`，再单独运行`node scripts/install.mjs`。macOS需PATH中的Codex CLI。
+4. 等待出现 **✅ [安装并验证成功]**。关闭管理窗口后，下载ZIP/解压目录可自行删除。
 
-**三种方式任选一种。** 默认安装不需要手动执行 npm，也不需要修改 PowerShell 执行策略。
+### 备选：从源码编译安装
 
-| 方式 | 适合谁 | 操作 |
-| --- | --- | --- |
-| [方法一：源码编译](#方法一从源码编译安装) | 想阅读、修改或自己构建源码 | 克隆后运行一条安装命令，自动下载依赖、构建、安装并验证 |
-| [方法二：Release 插件包](#方法二下载-release-插件包安装) | 想直接使用，推荐 | 解压后运行一条安装命令，无需源码构建 |
-| [方法三：智能体协助](#方法三让智能体协助安装) | 想让 AI 执行安装 | 复制指令，由有本机终端权限的智能体代为安装 |
-
-### 方法一：从源码编译安装
-
-在准备存放源码的父目录运行：
+在准备存放源码的父目录依次运行：
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
@@ -56,121 +63,59 @@ cd agentus-trace
 node scripts/install.mjs
 ~~~
 
-依次执行：克隆 → 进入仓库根目录 → 安装。某一步报错时先处理该步骤，再继续。安装器自动下载锁定依赖、构建、注册、安装并验证；首次构建需要网络和随Node提供的npm。
+安装器自动准备锁定依赖、构建、安装和验证，无需另执行npm命令。Code → Download ZIP以及Release中的Source code也属于源码：解压后进入直接含`package.json`、`src`、`scripts`的目录，运行最后一条即可。
 
-**如果已经在仓库根目录**（终端路径末尾就是 `agentus-trace`，当前目录直接有 `package.json`、`src`、`scripts`），只运行下一条。脚本路径无需再加一层 `agentus-trace/`：
+## 安装到了哪里？卸载删除什么？
 
-~~~sh
-node scripts/install.mjs
-~~~
+默认数据根是`~/.codex`；自定义`CODEX_HOME`时以安装器打印的实际路径为准。
 
-GitHub 的 Code → Download ZIP，以及 Release 自动生成的 `Source code (zip/tar.gz)` 都按源码方式安装。[手动构建命令和代码层级](docs/DEVELOPMENT.md#源码到插件的安装流程)供开发时使用。
+| 目录/文件 | 作用 | 卸载后 |
+| --- | --- | --- |
+| `~/.codex/agentus-trace/marketplace/` | 固定安装源 | 删除 |
+| `~/.codex/agentus-trace/update.mjs`、`uninstall.mjs` | 固定维护入口 | 随安装根目录删除 |
+| `~/.codex/plugins/cache/agentus-local/agentus-trace/<版本>/` | Codex启动的运行副本 | 通过Codex CLI删除 |
+| 系统临时目录下本次`agentus-setup-*`/`agentus-update-*` | 自动下载、校验和解压 | 正常结束或失败时清理本次目录 |
+| 你手动下载的ZIP、解压目录、Git源码及其中node_modules/dist | 你管理的下载/开发文件 | **保留，不扫描或自动删除** |
+| Node、npm缓存、聊天、账号、其他插件 | 运行环境及用户数据 | 保留 |
 
-### 方法二：下载 Release 插件包安装
+Windows默认安装根例子：`C:\Users\你的用户名\.codex\agentus-trace`，运行缓存位于同一`.codex`的`plugins/cache`下。**安装路径不取决于你在哪个终端目录运行命令。**
 
-1. 在 [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases) 选择版本，注意是否为预发布。
-2. 下载附件 **`agentus-trace-<版本>.zip`**，例如 `agentus-trace-0.1.7.zip`。它是已构建的插件包；`Source code` 附件按方法一使用。
-3. 解压 ZIP。解压后应得到一个文件夹，例如 `agentus-trace-0.1.7`；不要在压缩包预览窗口中运行命令。
-4. 打开 PowerShell（macOS 打开终端），先进入这个**解压后的文件夹**。把下面路径改成你电脑上的实际路径：
+仅为安装下载的源码在新版安装成功后可自行删除；继续开发则保留。旧版0.1.4需先用统一入口升级、确认固定安装源后再删原目录。被终端作为当前目录占用的下载文件夹，先在那个终端`cd ~`或关闭终端，再自行删除。
 
-~~~powershell
-cd "D:\Downloads\agentus-trace-0.1.7"
-~~~
+## 如何更新？先区分插件与源码
 
-macOS 示例：`cd "$HOME/Downloads/agentus-trace-0.1.7"`。进入后应能直接看到 `scripts` 和 `dist`；若外面还套了一层同名目录，再进入内层。
-
-5. **然后单独运行安装命令：**
-
-~~~sh
-node scripts/install.mjs
-~~~
-
-6. 等待出现 **✅ [安装并验证成功]**。安装器自动注册、安装并验证；此方式不需要 npm 构建或 Python。
-
-### 方法三：让智能体协助安装
-
-把下面整段复制给有本机终端、文件和下载权限的 Codex 或其他编程智能体：
-
-~~~text
-请在这台电脑安装 Agentus Trace：
-https://github.com/ChenZHIHAO-dev/agentus-trace
-
-读取当前README，检查Node.js 24+，优先下载Releases的预构建agentus-trace-<版本>.zip，说明版本及是否为预发布；有SHA256文件时核对下载内容，不把Source code误作预构建包。
-0.1.5+先解压，再cd进入解压后的内层目录（直接含scripts、dist），然后运行node scripts/install.mjs，安装器会检测Codex CLI并自动安装、验证。没有可用预构建包时克隆源码，cd进入仓库根目录，然后运行node scripts/install.mjs，由安装器完成依赖和构建；已在仓库根目录时不要再加一层agentus-trace/。
-使用安装器默认的固定用户安装目录，不需要手工修改系统PATH或PowerShell执行策略。缺少依赖或安装报错时说明具体失败阶段和原因，不把“仅准备”或“注册完成”当作完整成功。
-看到“[安装并验证成功]”后，报告版本、固定安装源、运行缓存和验证结果。0.1.5+安装源已与下载目录分离；Node和固定安装目录需保留，开发源码是否保留由我决定。
-不要自动退出桌面或停止现有Agent任务。告诉我在Codex中打开“Agent 执行轨迹”的入口，并区分独立协议验证与实际桌面入口确认。
-~~~
-
-### 确认安装成功并在 Codex 中打开
-
-终端依次显示 **🔎 环境检查 → 📦 构建/读取预构建文件 → 📁 准备固定安装源 → 🔌 注册安装 → 🧪 验证**，最后出现：
-
-~~~text
-✅ [安装并验证成功] Agentus Trace v…
-📍 固定安装源：…
-📍 插件运行副本：…
-~~~
-
-看到 **❌ [安装未完成]** 时，按提示处理对应阶段后重试；无需继续单独验证。`--prepare-only` 的“仅准备”提示表示尚未安装。详情见[安装排查](docs/USAGE.md#找不到入口或打开失败)。
-
-首次安装后，待正在运行的任务完成，再完整退出并重新打开桌面；Windows 等主进程退出后再重开：
-
-**目标 Codex 聊天 → 右侧新建标签页（＋）→「打开」旁的「⋯」→「Agent 执行轨迹」。**
-
-![新建标签页中的执行轨迹入口](docs/media/native-entry-menu.png)
-
-看到“已绑定当前聊天”后即可查看。日常直接打开插件，不需要安装终端、npm、demo 或 preview。
-
-**0.1.5+ 安装成功后，下载/解压目录可删除。** 安装源固定在 `CODEX_HOME/agentus-trace/marketplace`（默认 `~/.codex/agentus-trace/marketplace`），运行缓存由 Codex 管理；这些固定目录和 Node 需保留。旧版 0.1.4 仍依赖原下载目录，须用新版安装器重新安装成功后再清理。[文件保留说明](docs/USAGE.md#安装后哪些文件要保留)。
-
-## 更新插件
-
-先按当前状态选择：
-
-| 当前状态 | 如何更新 |
+| 目标 | 操作 |
 | --- | --- |
-| 已克隆源码，想更新安装 | 在仓库根目录先 `git pull --ff-only`，成功后运行 `node scripts/install.mjs` |
-| 已成功安装0.1.6+，固定更新脚本存在 | 使用下方的一条命令，可在任意目录执行 |
-| 只有旧版安装，没有源码或固定更新脚本 | 下载新版Release插件包，按上方方法二安装一次 |
+| 更新插件，不改源码 | Windows统一命令选 **[2]**，所有旧版均可从这个入口迁移 |
+| 已安装且有更新图标 | 点右上角图标→检查更新→更新；备用命令也只更新插件 |
+| 源码目录里更新插件到最新发布 | 在含该脚本的新源码根目录运行`node scripts/update.mjs`；`--check`仅检查。旧源码没有脚本时用统一入口，或先git pull |
+| 同步开发源码并安装自己构建的版本 | 在原Git仓库`git pull --ff-only`，成功后`node scripts/install.mjs`；有本地改动/冲突时自行处理，不自动覆盖 |
+| 源码来自ZIP，没有Git记录 | 下载新源码到你选择的位置，再运行安装器；不要对非Git目录git pull |
 
-### 已有源码：拉取后还要安装
+固定更新器存在时也可在任意目录运行：Windows `node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"`；macOS `node "$HOME/.codex/agentus-trace/update.mjs"`。自定义数据根用安装器打印的命令。脚本不存在时不反复运行这个路径，Windows改用统一入口。
 
-先进入原仓库目录（替换为你的实际路径），再依次执行：
+更新不会自动git pull、删除你的源码或重启Codex。安装成功与桌面仍加载旧服务是两件事：待任务结束，完整退出并等旧主进程结束，再打开面板核对面板/服务版本。Windows快速重开异常见[排查说明](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found)。
 
-~~~powershell
-cd "D:\Projects\agentus-trace"
-git pull --ff-only
-node scripts/install.mjs
+## 在Codex中打开
+
+**目标聊天 → 右侧新建标签页（＋）→「打开」旁的「⋯」→「Agent 执行轨迹」。**
+
+![原生入口](docs/media/native-entry-menu.png)
+
+确认“已绑定当前聊天”。日常不用运行安装器、demo或preview。独立协议验证成功不等于已经验证你的桌面入口。
+
+## 卸载
+
+Windows统一命令选 **[3]**。没有旧版卸载器也可直接用，不必先升级。源码中可运行`node scripts/uninstall.mjs`；预构建包内可运行`node dist/uninstall.mjs`；固定入口存在时可运行安装器打印的卸载命令。
+
+卸载只管理上表的插件安装数据，不删除任意源码或下载目录。文件占用时，等任务结束、完整退出Codex并**保持关闭**，卸载窗口最多等待60秒自动继续，不强杀进程。只有出现 **✅ [卸载并验证成功]** 才算完成。旧服务仍可能在当前桌面进程中，待完整退出后才卸载生效。
+
+## 让智能体帮忙
+
+~~~text
+请安装或更新Agentus Trace：https://github.com/ChenZHIHAO-dev/agentus-trace
+先读取当前README，检查Node.js 24+。Windows优先使用README的统一管理入口，按我的目标选安装、更新或卸载。不要把Source code当成预构建包，不自动删除开发源码、改写Git改动、退出Codex或停止Agent任务。报告最终验证结果、版本、固定安装源和运行缓存；区分协议验证与桌面入口验收。若报错，说明具体阶段，不把注册完成当作安装完成。
 ~~~
-
-`git pull`只更新下载的源码；`node scripts/install.mjs`才会构建、更新已安装副本并生成固定更新脚本。**不能只执行git pull后就认为安装已更新。**
-
-### 已安装0.1.6+：以后使用固定更新命令
-
-必须先看到一次 **✅ [安装并验证成功] Agentus Trace v0.1.6（或更高）**，以及安装器打印的 **🔄 以后更新**。旧版没有这个脚本，直接运行会出现 `MODULE_NOT_FOUND`。这时按上面的源码更新步骤或Release安装步骤完成一次安装。
-
-**0.1.6+ 安装成功后，在任意目录运行一条命令即可更新**，不需要重新下载源码。
-
-Windows PowerShell：
-
-~~~powershell
-node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"
-~~~
-
-macOS 终端：
-
-~~~sh
-node "$HOME/.codex/agentus-trace/update.mjs"
-~~~
-
-它查询本仓库最新已发布版本（包含预发布），下载插件ZIP、验证SHA256，再安装并验证。没有新版本时直接结束。只检查不安装，在命令末尾加 `--check`。自定义 `CODEX_HOME` 请使用安装器打印的实际命令。
-
-0.1.7+面板右上角有线条更新图标，打开时检查一次版本；有新版本时变蓝。点击图标查看当前版本，再点“更新到v…”直接安装并查看结果。需要时宿主可能请求维护操作许可。更新不重启桌面；原终端命令仍可使用。0.1.6须先通过终端升级一次，之后即可使用按钮。
-
-出现 `Cannot find module ...update.mjs` 时，先确认已完成新版安装；自定义CODEX_HOME时使用安装器打印的实际命令。PowerShell路径使用单个反斜杠 `\`，不必写成 `\\`。
-
-已打开的服务可能仍是旧代码。待任务结束后退出桌面，**等旧主进程退出后再打开**，在面板确认版本。快速重开可能触发宿主[已知异常](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found)；插件资源释放改动不代表该宿主异常已修复。
 
 ## 数据与兼容范围
 
@@ -188,18 +133,3 @@ node "$HOME/.codex/agentus-trace/update.mjs"
 运行时为 TypeScript + Node.js，界面采用原生 DOM/CSS 与 MCP Apps 宿主桥。源码公开，原创材料采用 [PolyForm Noncommercial 1.0.0](LICENSE)。第三方材料保留各自许可，见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)。
 
 
-## 卸载与无插件对照
-
-0.1.8+安装后，Windows PowerShell可在任意目录运行：
-
-~~~powershell
-node "$env:USERPROFILE\.codex\agentus-trace\uninstall.mjs"
-~~~
-
-macOS：`node "$HOME/.codex/agentus-trace/uninstall.mjs"`。自定义CODEX_HOME使用固定安装目录中的卸载程序。
-
-**旧版没有uninstall.mjs，不用先升级再卸载：** 下载并解压0.1.8+的预构建ZIP，先 `cd "实际解压目录"`，然后 `node dist/uninstall.mjs`。源码根目录也可运行 `node scripts/uninstall.mjs`。
-
-程序通过官方CLI删除本插件/缓存与自有市场，检查所有权和路径边界后删除CODEX_HOME/agentus-trace固定目录，最后验证并打印“卸载并验证成功”。聊天、账号、模型配置和其他插件保留；Codex可能保留自己的禁用状态记录。不会删除下载源码或整个.codex目录，不强杀进程；若占用则待其他任务结束、完整退出桌面后重试。
-
-做无插件对照时：关闭轨迹标签→卸载成功→完整退出桌面并等旧主进程结束→重新启动一次让卸载生效→再测试退出后立即重开。卸载磁盘文件不等于当前已加载进程立即消失。若此时仍出现同栈异常，说明宿主在未加载本插件时也能触发；单次结果不证明插件此前对时序毫无影响。测试结束可按原安装步骤重新安装。

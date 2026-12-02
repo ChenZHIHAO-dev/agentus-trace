@@ -50,5 +50,5 @@ export async function uninstall({ home = process.env.CODEX_HOME || path.join(hom
   if (await exists(own)) await rm(own, { recursive: true });
   console.log("[4/4] 🧪 验证卸载结果");
   if ((await exists(cache) && (await readdir(cache)).length) || (call(["marketplace", "list"]).marketplaces ?? []).some(m => m.name === "agentus-local") || await exists(own)) throw new Error("仍有插件缓存/登记，未完成全部卸载；待任务结束、退出桌面后重试。");
-  console.log("✅ [卸载并验证成功] 已移除Agentus Trace登记、缓存和固定安装目录。\n聊天、账号、模型配置及其他插件未删除；Codex可能保留其自有的禁用状态记录。\n当前桌面可能仍加载旧进程：完整退出，等旧主进程结束，重新启动一次后再做无插件快速重开对照。");
+  console.log("✅ [卸载并验证成功] 已移除Agentus Trace登记、缓存和固定安装目录。\n开发源码、手动下载ZIP/解压目录、Node与npm缓存保留；不会扫描磁盘删除你的项目。\n聊天、账号、模型配置及其他插件未删除；Codex可能保留其自有的禁用状态记录。\n当前桌面可能仍加载旧进程：完整退出，等旧主进程结束，重新启动一次后再做无插件快速重开对照。");
 }

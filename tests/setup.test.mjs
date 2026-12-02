@@ -22,6 +22,7 @@ test("PowerShell bootstrap handles binary checksum assets and rejects mismatches
       const script = `
 $fixtureRoot = ${quote(fixture)}
 $managerExecuted = $false
+$ProgressPreference = 'Continue'
 function node {
   if ($args[0] -eq '--version') { 'v24.0.0'; return }
   if (-not (Test-Path -LiteralPath $args[0])) { throw 'Missing extracted manager' }
@@ -36,6 +37,7 @@ function Invoke-WebRequest {
   else { [pscustomobject]@{Content=[IO.File]::ReadAllBytes($asset)} }
 }
 iex ([IO.File]::ReadAllText(${quote(source)}))
+if ($ProgressPreference -ne 'Continue') { throw 'Progress preference was not restored' }
 if ($managerExecuted -ne $${valid}) { throw 'Unexpected manager execution' }
 if (Test-Path -LiteralPath $taskFolder) { throw 'Temporary folder was not removed' }
 if ($global:LASTEXITCODE -ne ${valid ? 0 : 1}) { throw 'Unexpected operation status' }
@@ -51,4 +53,20 @@ exit 0
       assert.equal(result.stderr, "");
     }
   } finally { await rm(fixture, { recursive: true, force: true }); }
+});
+
+
+test("source updater delegates to installed updater and preserves developer files", async () => {
+  const home = await mkdtemp(join(tmpdir(), "agentus-source-update-test-"));
+  try {
+    const {mkdir} = await import("node:fs/promises");
+    await mkdir(join(home,"agentus-trace"));
+    await writeFile(join(home,"developer-source.txt"),"keep local changes");
+    await writeFile(join(home,"agentus-trace/update.mjs"),"console.log('DELEGATED:'+process.argv.slice(2).join(','))");
+    const result=spawnSync(process.execPath,[resolve("scripts/update.mjs"),"--check"],{encoding:"utf8",env:{...process.env,CODEX_HOME:home},windowsHide:true});
+    assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/DELEGATED:--check/);
+    assert.equal(await readFile(join(home,"developer-source.txt"),"utf8"),"keep local changes");
+    const menu=spawnSync(process.execPath,[resolve("dist/manage.mjs")],{input:"0\n",encoding:"utf8",env:{...process.env,CODEX_HOME:home},windowsHide:true});
+    assert.equal(menu.status,0,menu.stderr);assert.match(menu.stdout,/\[1\].*\n.*\[2\].*\n.*\[3\]/);assert.match(menu.stdout,/只输入一个数字/);
+  }finally{await rm(home,{recursive:true,force:true});}
 });

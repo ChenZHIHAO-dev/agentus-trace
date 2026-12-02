@@ -81,13 +81,16 @@ async function install() {
   await copyFile(path.join(root, "dist/update.mjs"), updateScript);
   await copyFile(path.join(root, "dist/uninstall.mjs"), path.join(codexHome, "agentus-trace/uninstall.mjs"));
   console.log(`\n✅ [安装并验证成功] Agentus Trace v${info.version}`);
+  console.log("📍 安装根目录：" + path.join(codexHome, "agentus-trace"));
   console.log("📍 固定安装源：" + catalogResult.installedRoot);
   console.log("📍 插件运行副本：" + installed.installedPath);
   const quotedUpdate = process.platform === "win32" ? "'" + updateScript.replaceAll("'", "''") + "'" : "'" + updateScript.replaceAll("'", "'\\''") + "'";
   console.log("🔄 以后更新：node " + quotedUpdate);
   console.log("🗑️ 卸载插件：node " + quotedUpdate.replace("update.mjs", "uninstall.mjs"));
-  console.log("下载/解压目录已不作为市场来源，可删除；Node和以上固定目录请保留。源码如需继续开发可自行保留。");
-  console.log("👉 待任务结束后完整退出桌面，等旧桌面主进程退出后再打开（不要立即重开），再进入：目标聊天 → 右侧新建标签页（＋）→“打开”旁⋯ →“执行轨迹”。");
+  console.log("📦 本次安装输入：" + root);
+  console.log("🧹 下载目录与开发源码不会被安装/更新/卸载程序自动删除；确认不再开发后可自行删除。Node、固定安装源和运行缓存请保留。");
+  if (process.platform === "win32") console.log("🛠️ 统一管理（安装/更新/卸载/位置）：irm https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/scripts/setup.ps1 | iex");
+  console.log("👉 待任务结束后完整退出桌面，等旧桌面主进程退出后再打开（不要立即重开），再进入：目标聊天 → 右侧新建标签页（＋）→“打开”旁⋯ →“Agent 执行轨迹”。");
   console.log("这是独立协议验证；实际桌面入口尚需打开确认。安装器不会重启桌面或停止任务。");
 }
 try { await install(); } catch (error) {

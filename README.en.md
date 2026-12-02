@@ -10,6 +10,8 @@ A local, read-only desktop plugin. Open “Agent 执行轨迹” in the Codex ch
 
 ![Checks](https://github.com/ChenZHIHAO-dev/agentus-trace/actions/workflows/check.yml/badge.svg)
 
+<p align="center">Local and read-only · Bound to your chat · No extra model calls</p>
+
 ## Features
 
 | View | What it shows |
@@ -22,33 +24,24 @@ A local, read-only desktop plugin. Open “Agent 执行轨迹” in the Codex ch
 
 ![Trace groups, supplemental inputs and paired tool results, synthetic records](docs/media/demo-timeline.png)
 
-## One-command manager (Windows, 0.1.9+)
+## Quick start
 
-Run in PowerShell, then choose Install, Update, Uninstall, or Status:
+Requires Node.js 24+ and a Codex desktop build supporting local MCP Apps views. Native macOS verification is pending.
+
+### Windows: one entry for install, update and uninstall
+
+Run in PowerShell, from any directory:
 
 ~~~powershell
 irm https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/scripts/setup.ps1 | iex
 ~~~
 
-Alternatively, double-click `Agentus Trace.cmd` in a prebuilt archive to open the same menu. Close the manager before deleting its downloaded folder.
+Enter one digit and press Enter: **[1] Install/reinstall**, **[2] Update**, **[3] Uninstall**, **[4] Status/locations**, **[0] Exit**. Old versions without buttons or fixed updater scripts can use this entry directly. It downloads the latest release (including prereleases), verifies SHA256, extracts into a temporary directory, opens the menu and cleans up its own temporary files. Downloading the manager does not install the plugin.
 
-This executes the project-owned bootstrap. You can [inspect it first](scripts/setup.ps1). It checks Node.js 24+, downloads the latest release (including prereleases), verifies SHA256, extracts into a temporary directory and cleans up afterward. It leaves system execution policy unchanged. A sharing violation during uninstall waits up to 60 seconds for you to fully quit Codex; keep Codex closed until completion. The plugin remains an embedded tool, not a separate always-running app. macOS native management remains pending.
+### Alternatives
 
-## Quick start
-
-The simplified installer below requires **0.1.5+**, **Node.js 24+**, and ChatGPT/Codex desktop supporting local MCP Apps conversation views. It checks the Codex CLI automatically. Windows checks PATH, the regular desktop install location and the current user's Store registration; macOS requires the CLI on PATH.
-
-**Choose one method.** Default installation needs no manual npm commands or PowerShell execution-policy changes.
-
-| Method | Who it is for | Steps |
-| --- | --- | --- |
-| [1. Build from source](#method-1-build-and-install-from-source) | Reading, modifying or building the source | Clone, then one installer command handles dependencies, build, installation and verification |
-| [2. Release plugin archive](#method-2-install-a-release-plugin-archive) | Direct use, recommended | Extract and run one installer command; no source build |
-| [3. Agent-assisted installation](#method-3-ask-a-coding-agent-to-install) | Delegating setup to AI | Copy the prompt below to an agent with local terminal access |
-
-### Method 1: Build and install from source
-
-Run in the parent folder where you want the source:
+- **Prebuilt ZIP:** download `agentus-trace-<version>.zip` from [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), extract, and double-click **Agentus Trace.cmd** on Windows. On macOS, cd into the extracted directory and run `node scripts/install.mjs`; Codex CLI must be on PATH.
+- **Source:** run the following in the parent directory of your choice:
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
@@ -56,121 +49,48 @@ cd agentus-trace
 node scripts/install.mjs
 ~~~
 
-Run in order: clone, enter the repository root, then install. Resolve a failed step before continuing. The installer downloads locked dependencies, builds, registers, installs and verifies. A first source build needs network access and npm supplied with Node.
+The installer prepares locked dependencies, builds and verifies automatically. GitHub's Source code/Download ZIP archives are source, not prebuilt packages. Enter the directory containing package.json/src/scripts before running the installer.
 
-**If you are already in the repository root** (with package.json, src and scripts directly visible), run only the command below. Do not add another agentus-trace/ prefix:
+## Files, ownership and removal
 
-~~~sh
-node scripts/install.mjs
-~~~
+Default data root: `~/.codex`; an explicit `CODEX_HOME` takes precedence. Installation location is independent of your terminal's current directory.
 
-GitHub's Code → Download ZIP and automatic Release `Source code` archives use this source-build path. [Manual build commands and code layout, Chinese](docs/DEVELOPMENT.md#源码到插件的安装流程) are available for development.
+| Location | Purpose | After uninstall |
+| --- | --- | --- |
+| `~/.codex/agentus-trace/marketplace/` | Fixed marketplace source | Removed |
+| `~/.codex/agentus-trace/update.mjs`, `uninstall.mjs` | Fixed maintenance entry points | Removed with owned installation directory |
+| `~/.codex/plugins/cache/agentus-local/agentus-trace/<version>/` | Desktop runtime copy | Removed through Codex CLI |
+| This run's `agentus-setup-*` / `agentus-update-*` temporary directory | Automatic download/extraction | Cleaned on completion or failure |
+| Your source checkout, manual ZIP/extraction, node_modules and dist | User-owned development/download files | **Kept** |
+| Node, npm cache, chats, account data and other plugins | Environment/user data | Kept |
 
-### Method 2: Install a Release plugin archive
+Source retained for development is never automatically deleted or pulled. Installation-only downloads may be manually removed after successful modern installation. Version 0.1.4 must migrate to the fixed marketplace first. If a download folder is held as a terminal working directory, cd out or close that terminal before deleting it.
 
-1. Choose a version under [Releases](https://github.com/ChenZHIHAO-dev/agentus-trace/releases), noting whether it is a prerelease.
-2. Download **`agentus-trace-<version>.zip`**, such as `agentus-trace-0.1.7.zip`. It is prebuilt; use method 1 for `Source code` assets.
-3. Extract the ZIP into a folder, for example `agentus-trace-0.1.6`. Do not run commands inside an archive preview.
-4. Open PowerShell (Terminal on macOS). First enter the **extracted folder**, replacing this example with its actual location:
+## Updating the plugin versus updating source
 
-~~~powershell
-cd "D:\Downloads\agentus-trace-0.1.7"
-~~~
-
-On macOS: `cd "$HOME/Downloads/agentus-trace-0.1.7"`. You should now see `scripts` and `dist` directly. If extraction added an outer folder, enter the inner one.
-
-5. **Then run the installation command separately:**
-
-~~~sh
-node scripts/install.mjs
-~~~
-
-6. Wait for **✅ [安装并验证成功]** (installed and verified). Registration and verification are automatic. No npm build or Python is needed.
-
-### Method 3: Ask a coding agent to install
-
-Copy this prompt to Codex or another coding agent with local terminal, file and download access:
-
-~~~text
-Please install Agentus Trace on this computer:
-https://github.com/ChenZHIHAO-dev/agentus-trace
-
-Read the current README and check Node.js 24+. Prefer the prebuilt agentus-trace-<version>.zip from Releases, report the version and prerelease status, and verify its SHA256 when supplied. Do not confuse Source code assets with prebuilt archives.
-For 0.1.5+, extract the ZIP, cd into the extracted folder containing scripts/dist, then run node scripts/install.mjs. The installer detects the Codex CLI, installs and verifies. If no usable prebuilt archive exists, clone the source, cd into the repository root, then run node scripts/install.mjs; the installer handles dependencies and the build.
-Use the installer's default fixed user directory. Manual system PATH or PowerShell policy changes are unnecessary. Report the exact failed stage and cause if setup fails; preparation or registration alone is not overall success.
-After [安装并验证成功], report the version, persistent marketplace source, plugin cache and verification result. With 0.1.5+, installation is independent of the download folder; keep Node and the fixed install directories. Leave development-source retention to me.
-Do not quit desktop or stop running Agents automatically. Explain where to open Execution Trace in Codex, distinguishing protocol verification from a confirmed native desktop launch.
-~~~
-
-### Confirm success and open in Codex
-
-The installer shows five stages: **🔎 environment → 📦 source build/prebuilt files → 📁 persistent source → 🔌 registration/install → 🧪 verification**, ending with:
-
-~~~text
-✅ [安装并验证成功] Agentus Trace v…
-📍 固定安装源：…
-📍 插件运行副本：…
-~~~
-
-If it prints **❌ [安装未完成]**, address the reported stage and rerun. Separate verification is unnecessary after an installation failure. The prepare-only message means installation has not occurred. See [troubleshooting, Chinese](docs/USAGE.md#找不到入口或打开失败).
-
-After first installation, let running tasks finish before fully quitting and reopening desktop. On Windows, wait for the main process to exit. Open:
-
-**The intended Codex chat → new tab (+) in its right panel → ⋯ beside “打开” → “Agent 执行轨迹”.**
-
-![Confirmed Windows native launch menu](docs/media/native-entry-menu.png)
-
-Wait for “已绑定当前聊天”. Daily use needs no installation terminal, npm, demo or preview command.
-
-**With 0.1.5+, the download/extracted folder may be removed after successful installation.** The source is kept at CODEX_HOME/agentus-trace/marketplace (default ~/.codex/agentus-trace/marketplace); Codex manages the runtime cache. Keep those fixed directories and Node. Version 0.1.4 still depends on its original download folder: reinstall successfully with the newer installer before removing it. See [file retention, Chinese](docs/USAGE.md#安装后哪些文件要保留).
-
-## Update the plugin
-
-Choose the path matching your current setup:
-
-| Current setup | Update steps |
+| Goal | Action |
 | --- | --- |
-| Existing source checkout | In the repository root, run `git pull --ff-only`, then `node scripts/install.mjs` after the pull succeeds |
-| 0.1.6+ installed and the fixed updater exists | Use the one-command updater below from any directory |
-| Older installation with no source or fixed updater | Download a newer Release plugin archive and install it once using method 2 |
+| Update installed plugin, any old version | Windows manager **[2]**; no source edits required |
+| Update through the panel | Update icon → check → install; its fallback command also updates only the plugin |
+| Update plugin from a current source checkout | `node scripts/update.mjs`, optionally `--check`; older checkouts without this file use the Windows manager or pull source first |
+| Update development source and install your build | In the Git checkout: `git pull --ff-only`, then `node scripts/install.mjs`; resolve your changes/conflicts yourself |
+| Source downloaded as ZIP | Download fresh source to your chosen folder and run its installer; no git pull in a non-Git directory |
 
-### Existing source: pull, then install
+Existing fixed updater: Windows `node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"`; macOS `node "$HOME/.codex/agentus-trace/update.mjs"`. For custom CODEX_HOME use the printed path. Missing updater files mean use the unified Windows entry, not repeated attempts at a nonexistent path.
 
-First enter your existing checkout, replacing this example with its actual path:
+Updates never pull source, overwrite development changes or restart desktop automatically. After tasks finish, fully quit desktop, wait for its process to exit, reopen and confirm panel/service versions.
 
-~~~powershell
-cd "D:\Projects\agentus-trace"
-git pull --ff-only
-node scripts/install.mjs
-~~~
+## Open inside Codex
 
-`git pull` updates the source checkout. `node scripts/install.mjs` builds, updates the installed copy and creates the fixed updater. Pulling alone does not update the installed plugin.
+Target chat → right-side new tab (+) → **⋯ beside Open** → **Agent 执行轨迹**. Confirm the current-chat binding. Daily use needs no manager, demo, preview or open terminal. Independent protocol verification does not replace native desktop acceptance.
 
-### After installing 0.1.6+: use the fixed updater
+## Uninstall
 
-First complete an installation ending with **✅ [安装并验证成功] Agentus Trace v0.1.6 (or newer)** and the **🔄 以后更新** command. Older versions have no fixed updater; running it before installation produces `MODULE_NOT_FOUND`. Complete the source or Release installation above first.
+Windows manager **[3]** works for older installations too. Source entry: `node scripts/uninstall.mjs`; prebuilt package: `node dist/uninstall.mjs`; an installed fixed uninstaller can also be used. Wait for explicit verified success. If files are locked, fully quit Codex after tasks finish and keep it closed while the manager waits up to 60 seconds. It does not kill processes or delete arbitrary source/download folders.
 
-**After installing 0.1.6+, update from any directory with one command.** No source checkout is required.
+## Ask an agent to help
 
-Windows PowerShell:
-
-~~~powershell
-node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"
-~~~
-
-macOS Terminal:
-
-~~~sh
-node "$HOME/.codex/agentus-trace/update.mjs"
-~~~
-
-It checks the latest published release (including prereleases), downloads the prebuilt ZIP, verifies SHA256, then installs and verifies. Add `--check` to check only. For a custom `CODEX_HOME`, use the actual command printed by the installer.
-
-In 0.1.7+, the header update icon checks once when opened and turns blue for a newer release. Click it to see versions, then explicitly install the update and view its result. The host may request permission for this maintenance operation. Desktop is never restarted automatically. Upgrade 0.1.6 once with the terminal command to obtain the button.
-
-For `Cannot find module ...update.mjs`, confirm that newer installation completed. With custom CODEX_HOME, use the actual command printed by the installer. PowerShell paths use single backslashes; no doubled backslash escaping is needed.
-
-A running service may retain old code. After tasks finish, quit desktop, **wait for its old main process to exit**, then reopen and confirm the version. The host's [known quick-relaunch exception](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found) is not declared fixed by the plugin cleanup changes.
+Give your coding agent this repository and your install/update/uninstall goal. Ask it to read the current README, check Node 24+, use the Windows unified manager where available, preserve development files and running tasks, and report verified version and actual installation paths.
 
 ## Data and compatibility
 
@@ -188,14 +108,3 @@ Original logs, databases, model and authentication settings remain read-only. No
 Runtime: TypeScript + Node.js, native DOM/CSS and the MCP Apps bridge. Source available under [PolyForm Noncommercial 1.0.0](LICENSE). Third-party materials retain their licenses; see [notices and references](THIRD_PARTY_NOTICES.md).
 
 
-## Uninstall
-
-From 0.1.8+, run `node "$HOME/.codex/agentus-trace/uninstall.mjs"` on macOS, or in Windows PowerShell:
-
-~~~powershell
-node "$env:USERPROFILE\.codex\agentus-trace\uninstall.mjs"
-~~~
-
-Older installations have no fixed uninstaller. Download and extract the 0.1.8+ prebuilt ZIP, cd into its scripts/dist folder, then run `node dist/uninstall.mjs`; upgrading first is unnecessary. The installer uses Codex CLI to remove this plugin/cache/owned marketplace and checks ownership before deleting its fixed directory. Chat/account files and other plugins are retained. It reports success only after checks; close desktop after tasks finish if files are occupied. No process is killed.
-
-For a plugin-free relaunch test, close trace tabs, uninstall, fully quit desktop, wait for its old process to exit, and start it once before testing immediate quit/relaunch. Current in-memory code is not unloaded just by removing files.

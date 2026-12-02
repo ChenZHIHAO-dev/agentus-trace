@@ -22,6 +22,7 @@ interface ReadingState {
   collapsed: Set<string>;
   traceGroups: Map<string, boolean>;
   layout: OverviewLayout;
+  overviewZoom: number; overviewScroll: number;
   tab: string;
   query: string;
   filter: KindFilter;
@@ -109,7 +110,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const installUpdate = action("更新", () => { void installLatest(); }, "at-button at-install-update"); installUpdate.hidden = true;
   const updateButton = action("", () => { binding.open = true; if (!availableVersion && !updateInstalled) void checkUpdates(); }, "at-icon-button at-update-button");
   updateButton.append(icon("update")); updateButton.title = "版本与更新"; updateButton.setAttribute("aria-label", "版本与更新"); controls.append(updateButton);
-  source.append(versionLabel, checkUpdate, updateResult, installUpdate, updateCommand, copyUpdate);
+  source.append(versionLabel, checkUpdate, updateResult, installUpdate, element("p", "at-update-result", "备用命令只更新插件运行副本，不修改开发源码。"), updateCommand, copyUpdate);
   async function installLatest(): Promise<void> {
     if (!availableVersion || !client.startUpdate || !client.updateStatus) return;
     installUpdate.disabled = true; checkUpdate.disabled = true; updateResult.textContent = "正在准备更新…";
@@ -161,7 +162,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   layouts.setAttribute("aria-label", "概览排列方式");
   const layoutButtons = new Map<OverviewLayout, HTMLButtonElement>();
   for (const [value, label, shape] of [["time", "时间", "clock"], ["turn", "回合", "columns"], ["call", "记录", "list"]] as const) {
-    const button = action(label, () => { const state = current(); if (state) { state.layout = value; state.range = undefined; renderContent(); updateChrome(); } }, "at-toolbar-button");
+    const button = action(label, () => { const state = current(); if (state) { state.layout = value; state.overviewZoom = 1; state.overviewScroll = 0; state.range = undefined; renderContent(); updateChrome(); } }, "at-toolbar-button");
     button.prepend(icon(shape)); layouts.append(button); layoutButtons.set(value, button);
   }
   const viewButton = action("参与者", () => { const state = current(); if (state) { state.view = state.view === "parallel" ? "ledger" : "parallel"; renderContent(); } }, "at-toolbar-button at-view-button");
@@ -364,7 +365,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!sessions.some(session => session.id === id)) sessions.push(session);
     let state = states.get(id);
     if (!state) {
-      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), traceGroups: new Map(), layout: "time", tab: "overview", query: "", filter: "all", view: "ledger", activityExpanded: new Set(), follow: true, paused: false, scrollTop: 0, loaded: false };
+      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), traceGroups: new Map(), layout: "call", overviewZoom: 1, overviewScroll: 0, tab: "overview", query: "", filter: "all", view: "ledger", activityExpanded: new Set(), follow: true, paused: false, scrollTop: 0, loaded: false };
       states.set(id, state);
     } else { states.delete(id); states.set(id, state); }
     // 阅读状态与详情都使用有界缓存，避免打开大量历史聊天后常驻增长。
@@ -594,7 +595,24 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!state?.loaded || !state.events.length) { overview.append(element("p", "at-overview-empty", "记录载入后显示输入、模型与工具的轨迹概览")); return; }
     const items = overviewItems(state.events, state.layout);
     const plot = element("div", "at-overview-plot");
-    overview.append(plot);
+    const scroller = element("div", "at-overview-scroller");
+    plot.style.width = (state.overviewZoom * 100) + "%";
+    scroller.append(plot); overview.append(scroller);
+    scroller.addEventListener("scroll", () => { state.overviewScroll = scroller.scrollLeft; }, { passive: true });
+    const zoom = (factor: number, anchor = scroller.clientWidth / 2) => {
+      const oldWidth = plot.getBoundingClientRect().width;
+      const ratio = oldWidth ? (scroller.scrollLeft + anchor) / oldWidth : 0;
+      state.overviewZoom = Math.max(1, Math.min(16, factor));
+      plot.style.width = (state.overviewZoom * 100) + "%";
+      scroller.scrollLeft = ratio * plot.getBoundingClientRect().width - anchor;
+      state.overviewScroll = scroller.scrollLeft;
+      paintRange();
+    };
+    scroller.addEventListener("wheel", event => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      zoom(state.overviewZoom * (event.deltaY < 0 ? 1.4 : 1 / 1.4), event.clientX - scroller.getBoundingClientRect().left);
+    }, { passive: false });
     for (const [kind, label] of [["input", "输入"], ["model", "模型"], ["tool", "工具"]] as const) {
       const lane = element("div", "at-overview-lane"); lane.append(element("span", "at-overview-label", label));
       const track = element("div", "at-overview-track");
@@ -608,7 +626,13 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     }
     const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按窗口内回合分段均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
     const caption = element("div", "at-overview-caption", turnWindowLabel(state.events) + " · " + state.events.length + "/" + state.total + " 条；" + label + "；拖动框选");
-    overview.append(caption);
+    caption.title = caption.textContent ?? "";
+    const zoomControls = element("span", "at-overview-zoom");
+    zoomControls.append(action("−", () => zoom(state.overviewZoom / 2), "at-zoom-button"), action("适配窗口", () => { zoom(1); }, "at-zoom-button"), action("＋", () => zoom(state.overviewZoom * 2), "at-zoom-button"));
+    zoomControls.firstElementChild!.setAttribute("aria-label", "缩小概览"); zoomControls.lastElementChild!.setAttribute("aria-label", "放大概览");
+    zoomControls.title = "Ctrl+滚轮缩放，横向滚动查看；只涉及已加载记录";
+    caption.append(zoomControls); overview.append(caption);
+    scroller.scrollLeft = state.overviewScroll;
     if (state.range) {
       const selected = state.events.filter(event => state.range!.ids.includes(event.id));
       const summary = element("div", "at-range-summary");
