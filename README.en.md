@@ -18,9 +18,9 @@ A local, read-only desktop plugin. Open “Agent 执行轨迹” in the Codex ch
 | Process | Codex turns, initial/supplemental inputs, recorded plans and behavior-based stages |
 | Files | Patch/command targets, operations, explicit-path or subsequent same-turn checks |
 | Issues | Failed tools and candidate same-request/same-target follow-ups |
-| Trace | Messages and tool events, range-selectable overview, arguments/results/diffs and Token/context statistics |
+| Trace | Source-ordered messages, supplemental inputs, collapsible tools/auxiliary records, overview navigation, paired results and Token/context statistics |
 
-![Process view and evidence inspector, synthetic records](docs/media/demo-process.png)
+![Trace groups, supplemental inputs and paired tool results, synthetic records](docs/media/demo-timeline.png)
 
 ## One-command manager (Windows, 0.1.9+)
 

@@ -1,9 +1,10 @@
+import { renderTrace } from "./trace-view.js";
 import { VERSION } from "../core/version.js";
 import logoSvg from "../../assets/logo.svg";
 import { renderCurrent, renderTasks, renderFiles, renderIssues } from "./execution-view.js";
 import { element, action, icon, clock, contextRing } from "./dom.js";
 import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO, ExecutionDTO } from "../core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow } from "./view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow, turnScope } from "./view-model.js";
 import { formatTokens, percent, selectedRequestTokens } from "../core/metrics.js";
 import type { KindFilter, OverviewLayout } from "./view-model.js";
 
@@ -19,6 +20,7 @@ interface ReadingState {
   nextBefore?: number;
   diagnostics: string[];
   collapsed: Set<string>;
+  traceGroups: Map<string, boolean>;
   layout: OverviewLayout;
   tab: string;
   query: string;
@@ -175,8 +177,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const foldButton = action("折叠回合", () => {
     const state = current(); if (!state) return;
     const turns = groupTurns(state.events);
-    const all = turns.every(turn => state.collapsed.has(turn.id));
-    state.collapsed = all ? new Set() : new Set(turns.map(turn => turn.id));
+    const all = turns.every(turn => state.collapsed.has(turn.scopeId));
+    state.collapsed = all ? new Set() : new Set(turns.map(turn => turn.scopeId));
     renderContent();
   }, "at-toolbar-button at-fold-button");
   foldButton.prepend(icon("fold"));
@@ -312,7 +314,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const earlier = content.querySelector<HTMLButtonElement>(".at-earlier"); if (earlier) earlier.disabled = timelinePending.has(epoch);
     renderMetrics();
     const turns = state ? groupTurns(state.events) : [];
-    foldButton.lastChild!.textContent = turns.length && turns.every(turn => state?.collapsed.has(turn.id)) ? "展开回合" : "折叠回合";
+    foldButton.lastChild!.textContent = turns.length && turns.every(turn => state?.collapsed.has(turn.scopeId)) ? "展开回合" : "折叠回合";
   }
 
   function onScroll(): void {
@@ -362,7 +364,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     if (!sessions.some(session => session.id === id)) sessions.push(session);
     let state = states.get(id);
     if (!state) {
-      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), layout: "time", tab: "overview", query: "", filter: "all", view: "tasks", activityExpanded: new Set(), follow: true, paused: false, scrollTop: 0, loaded: false };
+      state = { session, events: [], total: 0, newRecords: 0, newRecordGap: false, revision: -1, detailVersion: 0, hasMore: false, diagnostics: [], collapsed: new Set(), traceGroups: new Map(), layout: "time", tab: "overview", query: "", filter: "all", view: "ledger", activityExpanded: new Set(), follow: true, paused: false, scrollTop: 0, loaded: false };
       states.set(id, state);
     } else { states.delete(id); states.set(id, state); }
     // 阅读状态与详情都使用有界缓存，避免打开大量历史聊天后常驻增长。
@@ -399,7 +401,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
         state.hasMore = false;
         state.nextBefore = undefined;
         state.diagnostics = [];
-        state.collapsed.clear();
+        state.collapsed.clear(); state.traceGroups.clear();
         state.selectedId = undefined;
         state.range = undefined;
         state.metrics = undefined; state.execution = undefined; state.evidenceEvent = undefined; state.activityExpanded.clear();
@@ -542,8 +544,9 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     suppressOverviewClick = true; setTimeout(() => { suppressOverviewClick = false; }, 0);
     const state = current(); if (!state || drag.epoch !== epoch) return;
     state.selectedId = undefined;
+    state.view = "ledger"; state.query = search.value = ""; state.filter = "all"; filter.value = "all";
     if (!state.range?.ids.length) state.range = undefined;
-    if (state.range) for (const event of state.events) if (state.range.ids.includes(event.id)) state.collapsed.delete(event.turnId || "__unscoped__");
+    if (state.range) for (const event of state.events) if (state.range.ids.includes(event.id)) state.collapsed.delete(turnScope(event));
     renderContent();
     if (state.range) content.querySelector<HTMLElement>(".is-in-range")?.scrollIntoView({ block: "nearest" });
   }
@@ -603,7 +606,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       }
       lane.append(track); plot.append(lane);
     }
-    const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按窗口内回合均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
+    const label = state.layout === "time" ? "点为单次记录，横条为已记录区间；空隙不代表思考时间" : state.layout === "turn" ? "按窗口内回合分段均分，不表示真实时长" : "按已记录事件顺序均分，不表示真实时长";
     const caption = element("div", "at-overview-caption", turnWindowLabel(state.events) + " · " + state.events.length + "/" + state.total + " 条；" + label + "；拖动框选");
     overview.append(caption);
     if (state.range) {
@@ -618,6 +621,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   function renderContent(prepend = false): void {
     const state = current();
     const oldTop = viewport.scrollTop, oldHeight = viewport.scrollHeight;
+    const focusedGroup = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.traceGroup : undefined;
+    const focusedTurn = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.turnStart : undefined;
     const focusedEvidence = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-evidence-id]")?.dataset.evidenceId : undefined;
     const focusedId = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-event-id]")?.dataset.eventId : undefined;
     updateChrome(); renderOverview(); currentHost.replaceChildren(renderCurrent(state?.execution, selectEvidence, state?.activityExpanded)); content.replaceChildren();
@@ -641,21 +646,19 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     else if (!events.length) content.append(empty(state.events.length ? "没有匹配的记录" : "尚无可显示记录", state.events.length ? "搜索仅覆盖已加载窗口，可调整筛选或加载更早记录。" : "在跟随状态下，新写入的记录会自动出现。"));
     else if (state.view === "parallel") content.append(renderParallel(events));
     else {
-      const ledger = element("div", "at-ledger");
-      const numbers = new Map(groupTurns(state.events).map(turn => [turn.id, turn.number]));
-      for (const turn of groupTurns(events)) {
-        const collapsed = state.collapsed.has(turn.id) && !state.query && state.filter === "all";
-        const divider = action("", () => { if (collapsed) state.collapsed.delete(turn.id); else state.collapsed.add(turn.id); renderContent(); }, "at-turn");
-        divider.append(icon(collapsed ? "chevron-right" : "chevron-down"), element("span", "", numbers.get(turn.id) === undefined ? "未标识回合 / 会话上下文" : `第 ${numbers.get(turn.id)} 回合`), element("span", "at-turn-count", `${turn.events.length} 条记录 · ${turn.events.filter(e => e.kind === "tool" && e.callId).length} 次工具（窗口内）`));
-        divider.title = `按Codex回合分组，编号不随分页变化；原始 turnId：${turn.id}`; divider.setAttribute("aria-expanded", String(!collapsed));
-        ledger.append(divider); if (!collapsed) for (const event of turn.events) ledger.append(renderEvent(event));
-      }
-      content.append(ledger);
+      content.append(renderTrace(events, {
+        collapsed: state.collapsed, groups: state.traceGroups, selectedId: state.selectedId,
+        interacted: () => { state.follow = false; state.scrollTop = viewport.scrollTop; updateChrome(); },
+        rangeIds: state.range?.ids, filtering: Boolean(state.query) || state.filter !== "all", renderEvent,
+        changed: () => { state.follow = false; state.scrollTop = viewport.scrollTop; renderContent(); },
+      }));
     }
     renderInspector();
     paintRange();
     if (state.follow) moveScroll(state.view === "files" || state.view === "issues" ? 0 : viewport.scrollHeight);
     else moveScroll(prepend ? oldTop + viewport.scrollHeight - oldHeight : state.scrollTop);
+    if (focusedGroup) [...content.querySelectorAll<HTMLElement>("[data-trace-group]")].find(node => node.dataset.traceGroup === focusedGroup)?.focus({ preventScroll: true });
+    if (focusedTurn) [...content.querySelectorAll<HTMLElement>("[data-turn-start]")].find(node => node.dataset.turnStart === focusedTurn)?.focus({ preventScroll: true });
     if (focusedId) [...content.querySelectorAll<HTMLButtonElement>(".at-event-trigger")].find(node => node.dataset.eventId === focusedId)?.focus({ preventScroll: true });
     if (focusedEvidence) [...root.querySelectorAll<HTMLElement>("[data-evidence-id]")].find(node => node.dataset.evidenceId === focusedEvidence)?.focus({ preventScroll: true });
     ensureDetails();
@@ -680,13 +683,21 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const selected = current()?.selectedId === event.id;
     const row = action("", () => selectEvent(event), `at-event-trigger at-kind-${event.kind}${selected ? " is-selected" : ""}`);
     row.dataset.eventId = event.id; row.setAttribute("aria-pressed", String(selected));
-    row.append(element("span", "at-kind", KIND_LABELS[event.kind]));
+    row.append(element("span", "at-kind", event.kind === "user" && event.inputNumber && event.inputNumber > 1 ? `补充 ${event.inputNumber - 1}` : KIND_LABELS[event.kind]));
+    if (event.kind === "assistant" && ["commentary", "final", "final_answer"].includes(event.channel ?? "")) row.append(element("span", "at-channel", event.channel === "commentary" ? "进展" : "答复"));
+    if (event.stepNumber !== undefined) row.append(element("span", "at-step", String(event.stepNumber)));
     if (event.kind === "tool") row.append(element("code", "at-tool-name", event.toolName || "工具名未记录"));
-    const summary = element("span", "at-preview", event.preview || event.title);
-    summary.title = event.preview || event.title; row.append(summary);
+    const summary = element("span", "at-preview");
+    const text = event.boundary ? event.title : event.operation?.command || event.preview || event.title;
+    if (event.kind === "tool") {
+      summary.classList.add("at-tool-flow");
+      summary.append(element("span", "at-tool-input", text));
+      if (event.resultPreview !== undefined) summary.append(element("span", "at-tool-arrow", "→"), element("span", "at-tool-output", event.resultPreview || "空结果"));
+    } else summary.textContent = text;
+    summary.title = text + (event.resultPreview === undefined ? "" : "\n→ " + event.resultPreview); row.append(summary);
     if (event.actor !== "user" && event.actor !== activeId && event.actor !== "主 Agent") row.append(element("span", "at-actor", event.actor));
     if (event.truncated) row.append(element("span", "at-truncated", "截断"));
-    const state = element("span", `at-event-status at-status-${event.status}`, STATUS_LABELS[event.status]);
+    const state = element("span", `at-event-status at-status-${event.status}`, event.kind === "tool" && event.status === "unknown" && event.toolCallRecorded && !event.toolResultRecorded ? "返回未记录" : STATUS_LABELS[event.status]);
     row.append(state); const stamp = element("time", "at-event-time", clock(event.timestamp)); stamp.title = event.timestamp; row.append(stamp);
     row.title = `${event.kind === "user" && event.inputNumber && event.inputNumber > 1 ? "补充消息 " + (event.inputNumber - 1) + " · " : ""}${KIND_LABELS[event.kind]} · ${event.title}\n${event.preview}`;
     return row;
@@ -695,8 +706,9 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   function selectEvent(event: TraceEventDTO, reveal = false): void {
     const state = current(); if (!state) return;
     if (reveal || state.range && !state.range.ids.includes(event.id)) state.range = undefined;
+    if (reveal) { state.view = "ledger"; state.query = search.value = ""; state.filter = "all"; filter.value = "all"; }
     state.follow = false; state.selectedId = event.id; state.tab = "overview";
-    state.collapsed.delete(event.turnId || "__unscoped__"); renderContent();
+    state.collapsed.delete(turnScope(event)); renderContent();
     if (reveal) [...content.querySelectorAll<HTMLElement>(".at-event-trigger")].find(node => node.dataset.eventId === event.id)?.scrollIntoView({ block: "nearest" });
   }
   function closeInspector(): void {
@@ -704,7 +716,17 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   }
 
   // 检查器只读选中事件的 DTO；原始页是有界投影，缺结果/Schema 时不以摘要冒充。
+  let inspectorView = "";
   function renderInspector(): void {
+    const state = current();
+    const identity = JSON.stringify([activeId, state?.generation, state?.selectedId, state?.tab, state?.range?.ids]);
+    const scroll = inspector.querySelector<HTMLElement>(".at-inspector-body")?.scrollTop ?? 0;
+    renderInspectorBody();
+    const body = inspector.querySelector<HTMLElement>(".at-inspector-body");
+    if (body && identity === inspectorView) body.scrollTop = scroll;
+    inspectorView = identity;
+  }
+  function renderInspectorBody(): void {
     const state = current(); const event = state?.selectedId ? selectedEvent(state, state.selectedId) : undefined;
     const hasRange = Boolean(state?.range?.ids.length);
     inspector.hidden = !event && !hasRange; workspace.classList.toggle("has-inspector", Boolean(event) || hasRange);
@@ -730,15 +752,15 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       body.append(dl);
     };
     const sourceFacts = () => {
-      facts([["聊天 ID", event.sessionId], ["Codex回合", event.turnNumber === undefined ? "未标识" : `第 ${event.turnNumber} 回合`], ["工具步骤", event.stepNumber === undefined ? undefined : `第 ${event.stepNumber} 步`], ["回合 ID", event.turnId || "未记录"], ["调用 ID", event.callId], ["Agent", event.actor], ["记录类型", event.sourceTypes?.join(" / ") || event.rawRefs.map(ref => ref.recordType).filter((value, i, all) => all.indexOf(value) === i).join(" / ")], ["原始位置", event.rawRefs.map(ref => `第 ${ref.line} 行`).join("、") || "未提供"]]);
+      facts([["聊天 ID", event.sessionId], ["Codex回合", event.turnNumber === undefined ? "未标识" : `第 ${event.turnNumber} 回合`], ["工具步骤", event.stepNumber === undefined ? undefined : `第 ${event.stepNumber} 步`], ["回合 ID", event.turnId || "未记录"], ["调用 ID", event.callId], ["响应 ID", event.responseId], ["Agent", event.actor], ["记录类型", event.sourceTypes?.join(" / ") || event.rawRefs.map(ref => ref.recordType).filter((value, i, all) => all.indexOf(value) === i).join(" / ")], ["原始位置", event.rawRefs.map(ref => `第 ${ref.line} 行`).join("、") || "未提供"]]);
     };
     if (state.tab === "timing") {
-      facts([["开始时间", event.timestamp || "未记录"], ["结束时间", event.endTime || "未记录"], ["已记录时长", formatDuration(eventSpan(event)?.durationMs)], ["首Token延迟（回合）", formatDuration(event.timing?.timeToFirstTokenMs)], ["回合平均输出速率", rate(event.timing?.averageOutputTokensPerSecond)], ["纯生成吞吐", "未记录"]]);
+      facts([["开始时间", event.timestamp || "未记录"], ["结束时间", event.endTime || "未记录"], [event.boundary ? "回合耗时" : "已记录时长", formatDuration(event.boundary ? event.timing?.durationMs : eventSpan(event)?.durationMs)], ["首Token延迟（回合）", formatDuration(event.timing?.timeToFirstTokenMs)], ["回合平均输出速率", rate(event.timing?.averageOutputTokensPerSecond)], ["纯生成吞吐", "未记录"]]);
       body.append(element("p", "at-note", "只展示记录中可验证的时间。未知时长保持未知，不把事件间的空隙当作模型思考时间。")); return;
     }
     if (state.tab === "source") { sourceFacts(); return; }
     if (state.tab === "overview") {
-      facts([["Codex回合", event.turnNumber === undefined ? "未标识" : `第 ${event.turnNumber} 回合`], ["工具步骤", event.stepNumber === undefined ? undefined : `第 ${event.stepNumber} 步`], ["状态", STATUS_LABELS[event.status]], ["通道", event.channel], ["模型", event.model], ["时长", formatDuration(eventSpan(event)?.durationMs)]]);
+      facts([["Codex回合", event.turnNumber === undefined ? "未标识" : `第 ${event.turnNumber} 回合`], ["工具步骤", event.stepNumber === undefined ? undefined : `第 ${event.stepNumber} 步`], ["状态", STATUS_LABELS[event.status]], ["通道", event.channel], ["配对", event.kind !== "tool" ? undefined : event.toolCallRecorded && event.toolResultRecorded ? "已记录调用与返回" : event.toolResultRecorded ? "仅记录返回" : event.toolCallRecorded ? "仅记录调用，返回未记录" : "记录未提供配对标识"], ["模型", event.model], [event.boundary ? "回合耗时" : "时长", formatDuration(event.boundary ? event.timing?.durationMs : eventSpan(event)?.durationMs)]]);
       if (event.childSessionIds?.length) {
         body.append(element("h3", "at-section-heading", "关联子会话"));
         for (const id of event.childSessionIds) {
@@ -749,7 +771,9 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
       if (event.tokens) body.append(usageFacts(event.tokenScope === "turn" ? "本轮已记录用量" : "本请求已记录用量", event.tokens));
       if (event.timing) facts([["回合平均输出速率", rate(event.timing.averageOutputTokensPerSecond)], ["首Token延迟（回合）", formatDuration(event.timing.timeToFirstTokenMs)]]);
       if (event.usage) body.append(payload("原始用量字段", event.usage));
-      if (detail?.metadata) body.append(payload("记录元数据", detail.metadata));
+      if (detail?.metadata) {
+        const metadata = element("details", "at-record-metadata"); metadata.append(element("summary", "", "记录元数据"), payload("元数据", detail.metadata)); body.append(metadata);
+      }
     }
     if (event.truncated) body.append(element("p", "at-warning", "该记录有截断或省略字段，当前内容并不完整。"));
     if (!detail) {

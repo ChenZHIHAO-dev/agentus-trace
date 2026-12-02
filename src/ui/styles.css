@@ -168,3 +168,20 @@ html,body,#app{height:100%;min-height:0;margin:0}
 
 /* 每个统计弹层以自身按钮为锚点，脚本仅修正可见边界。 */
 .at-stat-card{position:relative}.at-stat-body{width:min(410px,calc(100vw - 16px));right:auto;transform:none}
+
+/* 轨迹按原始顺序展开；辅助记录降低层级，连续工具保留各自的调用和返回。 */
+.at-trace-group{margin:3px 0;border-bottom:1px solid var(--l);min-width:0}
+.at-trace-summary{display:flex;align-items:center;gap:8px;padding:7px;min-height:34px;cursor:pointer;list-style:none;font-size:12px;color:var(--i)}
+.at-trace-summary::-webkit-details-marker{display:none}.at-trace-summary:hover{background:var(--s)}
+.at-trace-summary>.at-icon{width:12px;height:12px}.at-trace-group[open]>.at-trace-summary>.at-icon{transform:rotate(90deg)}
+.at-trace-label{flex:none}.at-trace-names{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--m);font-size:11px;min-width:0}
+.at-trace-count{margin-left:auto;white-space:nowrap;font-size:11px;color:var(--m)}.at-trace-count.is-failed{color:var(--bad)}
+.at-trace-body{margin-left:12px;border-left:1px solid var(--l);padding-left:5px;min-width:0}
+.at-trace-auxiliary>.at-trace-summary{color:var(--m);font-size:11px;min-height:29px;padding-top:4px;padding-bottom:4px}
+.at-step,.at-channel{color:var(--m);font-size:10px;flex:none}.at-step{font-variant-numeric:tabular-nums}
+.at-tool-flow{display:flex;align-items:center;gap:8px}.at-tool-input,.at-tool-output{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.at-tool-input:only-child{flex-basis:100%}.at-tool-arrow{flex:none;color:var(--m)}.at-tool-output{color:var(--m)}
+.at-record-metadata{font-size:11px;color:var(--m);margin:8px 0 14px}.at-record-metadata>summary{cursor:pointer}
+@media(max-width:680px){.at-channel{display:none}.at-trace-body{margin-left:5px;padding-left:3px}.at-tool-flow{display:block}.at-tool-input,.at-tool-output{display:block}.at-tool-output{font-size:11px}.at-tool-arrow{display:none}.at-kind-tool.at-event-trigger{height:auto;min-height:42px}.at-trace-names{flex:1}}
+
+@media(max-height:480px){.at-statusbar{display:none}.at-overview-caption{display:none}.at-overview{min-height:0;padding-top:3px;padding-bottom:3px}}

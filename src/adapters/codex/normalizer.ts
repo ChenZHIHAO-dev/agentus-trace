@@ -229,7 +229,9 @@ export class CodexNormalizer {
     if (this.message(scope, payload, record, line, recordType, timestamp, kind)) return;
     if (this.toolResponse(scope, payload, record, line, recordType, timestamp)) return;
     if (recordType === "event_msg" && this.toolLifecycle(scope, payload, record, line, recordType, timestamp)) return;
-    this.add(scope, recordType === "event_msg" && /warning|error/.test(kind) ? "system" : "context", "记录 · " + (kind || recordType), payload, record, line, recordType, timestamp);
+    const warning = recordType === "event_msg" && /warning|error/.test(kind);
+    const entry = this.add(scope, warning ? "system" : "context", warning ? /error/.test(kind) ? "错误记录" : "告警" : "记录 · " + (kind || recordType), payload, record, line, recordType, timestamp);
+    if (warning && str(payload.message)) entry.detail.event.preview = preview(payload.message);
   }
 
   snapshot(): TraceDetailDTO[] {
@@ -318,7 +320,7 @@ export class CodexNormalizer {
   private add(scope: Scope, kind: TraceKind, title: string, value: unknown, record: unknown, line: number, recordType: string, timestamp: string): Entry {
     const projected = project(value);
     const entry: Entry = {
-      detail: { event: { id: this.sessionId + ":line:" + line, sessionId: this.sessionId, turnId: scope.id, turnNumber: scope.number, kind, title, preview: preview(projected.value), timestamp, status: "recorded", actor: kind === "user" ? "user" : this.sessionId, rawRefs: [] }, raw: [] },
+      detail: { event: { id: this.sessionId + ":line:" + line, sessionId: this.sessionId, sequence: line, turnId: scope.id, turnNumber: scope.number, kind, title, preview: preview(projected.value), timestamp, status: "recorded", actor: kind === "user" ? "user" : this.sessionId, rawRefs: [] }, raw: [] },
       scope, forms: new Set(), text: "", phase: "", lastLine: line, bytes: 0, itemKeys: new Set(),
     };
     if (kind === "user") entry.detail.event.inputNumber = scope.inputs = (scope.inputs ?? 0) + 1;
@@ -364,6 +366,7 @@ export class CodexNormalizer {
   }
   private setValue(entry: Entry, field: "input" | "output", value: unknown): void {
     const projected = project(value); entry.detail[field] = projected.value; this.dirty.add(entry);
+    if (field === "output" && entry.detail.event.kind === "tool") entry.detail.event.resultPreview = preview(projected.value);
     entry.detail.event.truncated ||= projected.truncated || undefined;
     if (projected.omitted) this.note("Encrypted or opaque payloads omitted: raw contains a bounded readable projection, not the complete source record");
   }
@@ -376,29 +379,37 @@ export class CodexNormalizer {
       role = "reasoning"; content = first(payload.text, payload.message) || (Array.isArray(payload.summary_text) ? payload.summary_text.filter(x => typeof x === "string").join("\n") : str(payload.summary_text)) || textContent(payload.summary) || textContent(payload.content);
     }
     if (!role) return false;
-    if (!content) {
-      const e = this.add(scope, role, role === "reasoning" ? "推理文本未提供" : "消息（无可读文本）", {}, source, line, form.split(":")[0]!, timestamp);
-      e.detail.event.status = "unknown"; return true;
-    }
+    const title = role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : role === "system" ? "系统消息" : role === "context" ? "开发者消息" : "Agent 回复";
     const providerTurn = str(row(row(row(source).payload).internal_chat_message_metadata_passthrough).turn_id);
     const fingerprint = createHash("sha256").update(content).digest("hex");
-    const phase = str(payload.phase); const itemId = first(payload.id, payload.item_id);
+    const phase = first(payload.phase, payload.channel); const itemId = first(payload.id, payload.item_id);
     const itemKey = scope.index + ":" + role + ":" + itemId;
     const representation = form + ":" + kind;
-    // 先用明确 item ID 找镜像，再做下方的保守文本匹配；不按相似内容合并不同消息。
+    // 空的item_started也登记身份，后续完整文本更新同一事件，而不是再造一条回复。
     let existing = itemId ? this.itemIds.get(itemKey) : undefined;
-    // 无显式 item ID 时，只合并临近、文本完全相同且来源互补的镜像；同源重复消息不折叠。
-    existing ??= [...this.entries].reverse().find(e => {
-      // provider与界面事件可能使用不同ID；只有明确同轮次、互补来源且完整文本一致才认镜像。
+    if (content) existing ??= [...this.entries].reverse().find(e => {
       const alias = (providerTurn === scope.id || e.providerTurn === scope.id) && [...e.forms].some(f => f.startsWith("response_item:")) !== form.startsWith("response_item");
       return e.scope === scope && e.detail.event.kind === role && e.text === fingerprint &&
         (!itemId || !e.itemId || itemId === e.itemId || alias) && (!e.phase || !phase || e.phase === phase) &&
         !e.forms.has(representation) && Math.abs(line - e.lastLine) <= (alias ? 64 : 4) &&
         (!timestamp || !e.detail.event.timestamp || Math.abs(Date.parse(timestamp) - Date.parse(e.detail.event.timestamp)) <= 5_000);
     });
-    if (existing) { this.attach(existing, source, line, form.split(":")[0]!); existing.forms.add(representation); if (itemId) { this.itemIds.set(itemKey, existing); existing.itemKeys.add(itemKey); existing.itemId = itemId; } return true; }
-    const title = role === "user" ? "用户提问" : role === "reasoning" ? "公开推理摘要" : role === "system" ? "系统消息" : role === "context" ? "开发者消息" : "Agent 回复";
-    const e = this.add(scope, role, title, content, source, line, form.split(":")[0]!, timestamp);
+    if (existing) {
+      // 迟到的started镜像不能把completed正文回退为片段或空白。
+      const completed = existing.forms.has("event_msg:item_completed:" + kind) || [...existing.forms].some(f => f.startsWith("response_item:"));
+      if (content && !(form.endsWith(":item_started") && completed)) {
+        this.setValue(existing, "output", content); existing.text = fingerprint;
+        existing.detail.event.preview = preview(existing.detail.output);
+        existing.detail.event.title = title;
+        existing.detail.event.status = "recorded";
+      }
+      this.attach(existing, source, line, form.split(":")[0]!); existing.forms.add(representation);
+      if (phase) existing.phase = phase;
+      if (itemId) { this.itemIds.set(itemKey, existing); existing.itemKeys.add(itemKey); existing.itemId = itemId; }
+      return true;
+    }
+    const e = this.add(scope, role, content ? title : role === "reasoning" ? "推理文本未提供" : "消息（无可读文本）", content, source, line, form.split(":")[0]!, timestamp);
+    if (!content) e.detail.event.status = "unknown";
     e.text = fingerprint; e.phase = phase; e.providerTurn = providerTurn || undefined; e.forms.add(representation);
     if (itemId) { this.itemIds.set(itemKey, e); e.itemKeys.add(itemKey); e.itemId = itemId; }
     return true;
@@ -417,6 +428,12 @@ export class CodexNormalizer {
   }
   // call/output 在同一回合键下配对，支持结果先到；exec/wait 保持实际记录，
   // 脚本文本中的 tools.xxx 不会被解析成已执行的子调用。
+  private markInvocation(entry: Entry, timestamp: string): void {
+    const event = entry.detail.event;
+    // 后到的协议镜像不挪动已知开始时间，结果先到时以实际调用时间补齐。
+    if (timestamp && (!event.toolCallRecorded || !event.timestamp || Date.parse(timestamp) < Date.parse(event.timestamp))) event.timestamp = timestamp;
+    event.toolCallRecorded = true;
+  }
   private toolResponse(scope: Scope, payload: Row, source: unknown, line: number, recordType: string, timestamp: string): boolean {
     const kind = typeName(payload.type);
     if (!["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"].includes(kind)) return false;
@@ -427,6 +444,8 @@ export class CodexNormalizer {
         const entry = this.add(scope, "tool", str(payload.name) || "未关联工具返回", payload.output, source, line, recordType, timestamp);
         entry.detail.event.toolName = [str(payload.namespace), str(payload.name)].filter(Boolean).join(".") || "未关联工具返回";
         entry.detail.event.status = outcome(payload.output, true);
+        entry.detail.event.toolResultRecorded = true;
+        entry.detail.event.resultPreview = preview(entry.detail.output);
         entry.detail.metadata = { ...entry.detail.metadata, unpairedResult: true };
         return true;
       }
@@ -435,11 +454,12 @@ export class CodexNormalizer {
     const call = kind === "function_call" || kind === "custom_tool_call";
     const entry = this.tool(scope, callId, str(payload.name), source, line, recordType, timestamp);
     if (call) {
+      this.markInvocation(entry, timestamp);
       const input = kind === "custom_tool_call" ? payload.input : parse(payload.arguments);
       this.setValue(entry, "input", input ?? "");
       entry.detail.event.preview = preview(entry.detail.input);
-      if (timestamp) entry.detail.event.timestamp = timestamp;
     } else {
+      entry.detail.event.toolResultRecorded = true;
       const output = payload.output ?? payload.result ?? "";
       this.setValue(entry, "output", output); entry.detail.event.endTime = timestamp || undefined;
       const explicitStatus = outcome(payload, false);
@@ -465,11 +485,12 @@ export class CodexNormalizer {
     const entry = this.tool(scope, callId, name, source, line, recordType, timestamp);
     const begin = kind.endsWith("_begin");
     if (begin) {
+      this.markInvocation(entry, timestamp);
       if (entry.detail.output === undefined) entry.detail.event.status = "running";
       this.setValue(entry, "input", payload.command ?? invocation.arguments ?? payload.changes ?? payload);
       entry.detail.event.preview = preview(entry.detail.input);
-      if (timestamp) entry.detail.event.timestamp = timestamp;
     } else {
+      entry.detail.event.toolResultRecorded = true;
       const output = payload.aggregated_output ?? payload.output ?? payload.result ?? payload;
       this.setValue(entry, "output", output);
       const explicitStatus = outcome(payload, false);

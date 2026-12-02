@@ -2,6 +2,17 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 0.1.10
+
+- 修正轨迹顺序：同一来源按记录位置合并，迟到旧回合显示“续记”，不同会话的同名回合隔离；回合编号和累计统计不随分组变化。
+- 修正显式消息ID的流式更新：开始/完成更新同一事件，迟到的开始镜像不覆盖完整回复；工具镜像保留最早已知调用时间。
+- 默认打开轨迹，补充消息、Agent进展/答复和工具步骤可见；连续工具可展开，辅助记录默认折叠，告警、失败和边界保留。
+- 工具行展示参数→结果摘要，详情区分调用/返回证据。概览单选/框选切回轨迹并展开目标，刷新保留详情滚动。
+- 回合结束耗时不再误画成未来时间区间；低高度窗口收起重复状态文字，保持阅读空间。
+- 保留一条命令及双击管理入口；Windows PowerShell 5.1联网校验修正随此源码包交付。macOS原生仍待实机验收。
+
+English: source-ordered trace groups, in-place streaming messages, explicit tool pairing, compact auxiliary records and reliable overview navigation; turn completion is a point, not a future span.
+
 ## 0.1.9
 
 - 联网启动脚本修正Windows PowerShell 5.1对二进制校验文件的处理与BOM兼容；补充正常校验、错误拒绝和临时目录清理测试。一条命令读取main上的修正脚本，已发布ZIP不替换。

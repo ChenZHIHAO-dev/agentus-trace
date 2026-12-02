@@ -66,6 +66,10 @@ export interface ExecutionDTO {
 }
 export interface TraceEventDTO {
   id: string; sessionId: string; turnId: string; kind: TraceKind; title: string;
+  /** 同一来源内首次出现的位置；不使用可被镜像更新的时间戳重排日志。 */
+  sequence?: number;
+  /** 调用和返回是否各自有记录；返回摘要不替代按需读取的完整结果。 */
+  toolCallRecorded?: boolean; toolResultRecorded?: boolean; resultPreview?: string;
   /** 按完整来源中的已记录回合首次出现编号；工具步骤按同回合的明确callId编号。 */
   turnNumber?: number; stepNumber?: number; inputNumber?: number;
   boundary?: "start" | "complete" | "cancelled" | "failed"; operation?: OperationFact;

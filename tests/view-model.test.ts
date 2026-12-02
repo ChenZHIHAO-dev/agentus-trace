@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TraceEventDTO } from "../src/core/contracts.js";
-import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow } from "../src/ui/view-model.js";
+import { actorLanes, eventSpan, filterEvents, formatDuration, mergeEventWindow, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow, traceBlocks, isAuxiliaryEvent } from "../src/ui/view-model.js";
 
 function event(id: number, patch: Partial<TraceEventDTO> = {}): TraceEventDTO {
   return { id: String(id), sessionId: "synthetic-session", turnId: "turn-1", kind: "tool", title: "读取说明文件", preview: "读取合成项目文档", timestamp: new Date(id * 1000).toISOString(), status: "recorded", actor: "agent-a", rawRefs: [], ...patch };
@@ -112,4 +112,41 @@ test("固定阅读位置仍原位更新并追加连续新行，不跨未知缺�
   assert.deepEqual(refreshPinnedWindow(original, [event(100)]).map(e => e.id), ["1", "2"]);
   const full = Array.from({ length: MAX_VISIBLE_EVENTS }, (_, i) => event(i));
   assert.deepEqual(refreshPinnedWindow(full, [event(MAX_VISIBLE_EVENTS - 1), event(MAX_VISIBLE_EVENTS)]).map(e => e.id), full.map(e => e.id));
+});
+
+
+test("late turn records and different agents keep their position without merging turn identities", () => {
+  const records = [event(1, { turnId: "a", turnNumber: 1 }), event(2, { turnId: "b", turnNumber: 2 }), event(3, { turnId: "a", turnNumber: 1 }), event(4, { turnId: "a", sessionId: "child" })];
+  const groups = groupTurns(records);
+  assert.deepEqual(groups.map(g => [g.id, g.continued, g.events.map(e => e.id)]), [["a", false, ["1"]], ["b", false, ["2"]], ["a", true, ["3"]], ["a", false, ["4"]]]);
+  assert.notEqual(groups[2]!.scopeId, groups[3]!.scopeId);
+  assert.deepEqual(overviewItems(records, "turn").map(i => i.left), [0, 25, 50, 75]);
+});
+
+test("saved source order wins over mirrored timestamps and result text is searchable", () => {
+  const rows = [event(1, { sequence: 10, timestamp: "2026-01-01T00:00:05Z" }), event(2, { sequence: 11, timestamp: "2026-01-01T00:00:01Z", resultPreview: "Tests passed" })];
+  assert.deepEqual(mergeEventWindow([], rows, "latest").map(e => e.id), ["1", "2"]);
+  assert.deepEqual(filterEvents(rows, "tests passed", "tool").map(e => e.id), ["2"]);
+});
+
+test("compact groups never cross user inputs, actors, warning or turn boundaries", () => {
+  const rows = [event(1), event(2), event(3, { kind: "user", inputNumber: 2 }), event(4, { kind: "context" }), event(5, { kind: "system", sourceTypes: ["event_msg:warning"] }), event(6, { turnId: "two" }), event(7, { turnId: "two", actor: "other" })];
+  const blocks = traceBlocks(rows);
+  assert.deepEqual(blocks.map(b => [b.kind, b.events.map(e => e.id)]), [["tools", ["1", "2"]], ["event", ["3"]], ["auxiliary", ["4"]], ["event", ["5"]], ["tools", ["6"]], ["tools", ["7"]]]);
+  assert.equal(isAuxiliaryEvent(event(8, { kind: "system", boundary: "complete" })), false);
+  assert.equal(isAuxiliaryEvent(event(9, { kind: "context", status: "failed" })), false);
+  assert.equal(overviewItems([event(10, { kind: "context", tokenScope: "request" })], "call")[0]!.lane, "model");
+});
+
+
+test("turn completion duration never becomes a future interval on the overview", () => {
+  const end = event(20, { kind: "system", boundary: "complete", durationMs: 19000, timing: { turnId: "t", durationMs: 19000 } });
+  assert.equal(eventSpan(end)?.end, undefined);
+  const items = overviewItems([event(1), end], "time");
+  assert.equal(items.at(-1)!.point, true); assert.equal(items.at(-1)!.left, 98);
+});
+
+
+test("a late old turn does not imply the window contains all intermediate turns", () => {
+  assert.equal(turnWindowLabel([event(1, { turnNumber: 1 }), event(2, { turnNumber: 20 })]), "当前窗口 · 第 1、20 回合");
 });

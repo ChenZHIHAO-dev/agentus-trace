@@ -56,7 +56,13 @@ const details: TraceDetailDTO[] = [
 
 const demoStatistics = new TraceStatistics(); demoStatistics.registerTurn();
 const demoSteps = new Map<string, number>();
-for (const detail of details) {
+for (const [index, detail] of details.entries()) {
+  detail.event.sequence = index + 1;
+  if (detail.event.kind === "tool") {
+    detail.event.toolCallRecorded = detail.input !== undefined;
+    detail.event.toolResultRecorded = detail.output !== undefined;
+    if (detail.output !== undefined) detail.event.resultPreview = (typeof detail.output === "string" ? detail.output : JSON.stringify(detail.output)).replace(/\s+/g, " ").slice(0, 300);
+  }
   if (detail.event.callId) { const step = (demoSteps.get(detail.event.sessionId) ?? 0) + 1; demoSteps.set(detail.event.sessionId, step); detail.event.stepNumber = step; }
   detail.event.operation = describeOperation(detail, session.cwd);
   demoStatistics.updateEvent(detail.event);

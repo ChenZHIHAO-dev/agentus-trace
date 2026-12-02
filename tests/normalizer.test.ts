@@ -362,3 +362,35 @@ test("缺少回合证据时不虚构回合编号，无调用ID的孤立返回不
   assert.equal(n.getMetrics().statistics?.turns, 0); assert.equal(n.getMetrics().statistics?.toolCalls, 0);
   assert.equal(n.getMetrics().statistics?.toolDurationMs, undefined);
 });
+
+
+test("streaming item identity updates one message and late starts do not roll back completion", () => {
+  const n = ingest([
+    event("task_started", { turn_id: "t" }),
+    event("item_started", { item: { type: "AgentMessage", id: "answer", text: "" } }),
+    event("item_completed", { item: { type: "AgentMessage", id: "answer", text: "完整答复", phase: "final" } }),
+    event("item_started", { item: { type: "AgentMessage", id: "answer", text: "完整" } }),
+  ]);
+  const answers = n.snapshot().filter(d => d.event.kind === "assistant");
+  assert.equal(answers.length, 1); assert.equal(answers[0]!.output, "完整答复");
+  assert.equal(answers[0]!.event.preview, "完整答复"); assert.equal(answers[0]!.event.status, "recorded");
+  assert.equal(answers[0]!.event.sequence, 2);
+  assert.deepEqual(answers[0]!.event.rawRefs.map(r => r.line), [2, 3, 4]);
+  assert.equal(n.getMetrics().statistics?.agentMessages, 1);
+});
+
+test("tool pairing exposes actual call/result evidence and preserves the earliest invocation time", () => {
+  const n = ingest([
+    source("response_item", { type: "function_call", call_id: "a", name: "exec_command", arguments: '{"cmd":"npm test"}' }, "2026-01-01T00:00:01Z"),
+    source("event_msg", { type: "exec_command_begin", call_id: "a", command: ["npm", "test"] }, "2026-01-01T00:00:02Z"),
+    source("response_item", { type: "function_call_output", call_id: "a", output: "Tests passed" }, "2026-01-01T00:00:03Z"),
+    response("function_call", { call_id: "b", name: "read_file", arguments: "{}" }),
+    response("function_call_output", { call_id: "c", output: "orphan result" }),
+  ]);
+  const [paired, pending, orphan] = n.snapshot();
+  assert.equal(paired!.event.timestamp, "2026-01-01T00:00:01Z");
+  assert.equal(paired!.event.toolCallRecorded, true); assert.equal(paired!.event.toolResultRecorded, true);
+  assert.equal(paired!.event.resultPreview, "Tests passed");
+  assert.equal(pending!.event.toolCallRecorded, true); assert.equal(pending!.event.toolResultRecorded, undefined);
+  assert.equal(orphan!.event.toolCallRecorded, undefined); assert.equal(orphan!.event.toolResultRecorded, true);
+});

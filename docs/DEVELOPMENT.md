@@ -44,7 +44,7 @@ Windows CLI查找顺序为PATH、常规用户安装位置、Get-AppxPackage的�
 | 5 | [adapters/codex/session-repository.ts](../src/adapters/codex/session-repository.ts) 的readIncremental | 怎样验证日志身份，只读新增字节，并保留UTF8半行？ |
 | 6 | [adapters/codex/normalizer.ts](../src/adapters/codex/normalizer.ts) 的ingest、message、toolResponse | 怎样归并镜像消息、配对工具调用与结果，保留可读原始引用？ |
 | 7 | [ui/main.ts](../src/ui/main.ts)、[ui/transport.ts](../src/ui/transport.ts) | 原生App桥与HTTP预览怎样共用TraceClient？ |
-| 8 | [ui/viewer.ts](../src/ui/viewer.ts)、[ui/view-model.ts](../src/ui/view-model.ts) | 怎样把DTO投影成轮次/三轨/检查器，并处理暂停与过期响应？ |
+| 8 | [ui/viewer.ts](../src/ui/viewer.ts)、[ui/view-model.ts](../src/ui/view-model.ts)、[ui/trace-view.ts](../src/ui/trace-view.ts) | 怎样把DTO投影成轮次/三轨/检查器，并处理暂停与过期响应？ |
 
 一次原生打开的调用链：点击“执行轨迹” → trace_open接收宿主_meta.threadId → 返回UI与绑定token → NativeTraceClient调用trace_timeline → TraceService → DAO增量读取 → Normalizer生成DTO → viewer渲染。点击某行时才调用trace_detail读取详情。
 
@@ -245,3 +245,12 @@ tests/lifecycle.test.ts覆盖迟到握手、初始化等待、在途取消、真
 Windows的scripts/setup.ps1从固定GitHub仓库获取最新发行包（含预发布），核验SHA256后在系统临时目录运行dist/manage.mjs，结束后清理；不改变执行策略，恢复会话偏好。管理器支持install/update/uninstall/status和交互菜单，调用既有安装器或卸载核心。Agentus Trace.cmd将工作目录切到用户主目录后运行管理器，避免以Downloads目录作为进程工作目录。
 
 scripts/uninstall-core.mjs复用官方插件CLI；仅对明确的文件共享/占用错误等待最多60秒，提示用户保持宿主关闭，不强杀进程。注册、缓存和固定安装源的所有权检查与验证仍保留。下载管理器不是常驻软件，实际插件仍由Codex从缓存加载。
+
+
+## 轨迹阅读模型
+
+normalizer为事件保存sequence（同一来源的首次记录位置）、稳定turnNumber/stepNumber，以及toolCallRecorded/toolResultRecorded/resultPreview。streaming item_started与item_completed通过同一scope内的item身份更新同一事件；迟到的started不能覆盖completed正文，原始引用仍保留。工具的协议镜像不后移已知调用开始时间。
+
+view-model的mergeEventWindow优先使用同来源sequence；groupTurns只合并相邻的host/session+turn，旧回合再次出现显示续记，不搬回更早位置。traceBlocks只按相邻工具/辅助记录折叠，不生成推测的模型请求或父子关系。trace-view只负责这一阅读投影；viewer维护每聊天的选择/展开/分页状态和按需详情，不再把DOM分组逻辑继续堆进主挂载函数。
+
+概览中的回合完成事件是时间点。event.durationMs在边界记录中表示整回合耗时，不能从完成时间再次向未来画跨度。累计Token/回合统计独立于分组和可见窗口；UI折叠不改变统计。
