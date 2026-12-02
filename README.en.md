@@ -80,6 +80,10 @@ Existing fixed updater: Windows `node "$env:USERPROFILE\.codex\agentus-trace\upd
 
 Updates never pull source, overwrite development changes or restart desktop automatically. After tasks finish, fully quit desktop, wait for its process to exit, reopen and confirm panel/service versions.
 
+Update notices remain visible outside the popover. The button starts a background download/verification/install job, disables duplicate starts and shows progress. Verified success prompts a full restart after other tasks finish; the plugin never restarts Codex automatically. A failed status read is not an installation failure; a failed version check is not “latest”.
+
+A 403 from the outer `irm` request occurs before the script runs. Try the Release ZIP route if your browser can access it; API rate limiting and proxy/gateway refusal require different handling and cannot be bypassed by the plugin.
+
 ## Open inside Codex
 
 Target chat → right-side new tab (+) → **⋯ beside Open** → **Agent 执行轨迹**. Confirm the current-chat binding. Daily use needs no manager, demo, preview or open terminal. Independent protocol verification does not replace native desktop acceptance.

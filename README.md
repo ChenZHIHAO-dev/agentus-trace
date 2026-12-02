@@ -87,7 +87,7 @@ Windows默认安装根例子：`C:\Users\你的用户名\.codex\agentus-trace`�
 | 目标 | 操作 |
 | --- | --- |
 | 更新插件，不改源码 | Windows统一命令选 **[2]**，所有旧版均可从这个入口迁移 |
-| 已安装且有更新图标 | 点右上角图标→检查更新→更新；备用命令也只更新插件 |
+| 已安装且有更新图标 | 蓝色图标/提示条→查看更新→更新到指定版本；后台自动下载校验安装，成功后显示重开步骤 |
 | 源码目录里更新插件到最新发布 | 在含该脚本的新源码根目录运行`node scripts/update.mjs`；`--check`仅检查。旧源码没有脚本时用统一入口，或先git pull |
 | 同步开发源码并安装自己构建的版本 | 在原Git仓库`git pull --ff-only`，成功后`node scripts/install.mjs`；有本地改动/冲突时自行处理，不自动覆盖 |
 | 源码来自ZIP，没有Git记录 | 下载新源码到你选择的位置，再运行安装器；不要对非Git目录git pull |
@@ -95,6 +95,10 @@ Windows默认安装根例子：`C:\Users\你的用户名\.codex\agentus-trace`�
 固定更新器存在时也可在任意目录运行：Windows `node "$env:USERPROFILE\.codex\agentus-trace\update.mjs"`；macOS `node "$HOME/.codex/agentus-trace/update.mjs"`。自定义数据根用安装器打印的命令。脚本不存在时不反复运行这个路径，Windows改用统一入口。
 
 更新不会自动git pull、删除你的源码或重启Codex。安装成功与桌面仍加载旧服务是两件事：待任务结束，完整退出并等旧主进程结束，再打开面板核对面板/服务版本。Windows快速重开异常见[排查说明](docs/USAGE.md#windows重开时提示connection-for-host-id-local-not-found)。
+
+更新期间按钮禁用，阶段和结果在面板显示。安装成功会持续提示“待重新载入”，关闭再打开面板仍可看到；等其他任务结束再完整退出并重开。不会替你重启Codex。状态读取失败不等于安装失败，检查失败也不表示“已经最新”。
+
+若最外层`irm ... | iex`直接报403，启动脚本尚未运行；可以尝试上面的Release ZIP双击方式。API限流与代理/网关拒绝需要根据具体响应判断，插件内会显示失败阶段，不能承诺换入口即可绕过网络限制。
 
 ## 在Codex中打开
 

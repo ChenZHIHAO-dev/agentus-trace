@@ -1,10 +1,11 @@
+import { tmpdir } from "node:os";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, access } from "node:fs/promises";
+import { readFile, access, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { zipSync, strToU8 } from "fflate";
-import { compareVersions, latestRelease, checkRelease } from "../src/updates/releases.js";
+import { compareVersions, latestRelease, checkRelease, releaseHttpError } from "../src/updates/releases.js";
 import { unpackRelease, updatePlugin } from "../src/updates/install-update.js";
 
 function release(version = "99.0.0", prerelease = true) {
@@ -32,7 +33,7 @@ test("数字版本比较，忽略草稿、按版本选择预发布，不采用AP
 test("限流/不完整资产明确报错，版本检查不下载包也不携带聊天正文", async () => {
   await assert.rejects(latestRelease(async () => new Response("", { status: 403 })), /HTTP 403/);
   await assert.rejects(latestRelease(async () => Response.json([{ ...release(), assets: [] }])), /尚未上传完整/);
-  const f = source(); const result = await checkRelease("synthetic-command", f.fetcher);
+  const f = source(); const result = await checkRelease("synthetic-command", f.fetcher, undefined, async () => undefined);
   assert.equal(f.urls.length, 2); assert.equal(result.available, true); assert.equal(result.command, "synthetic-command");
   assert.match(f.urls[0], /^https:\/\/api.github.com\/repos\/ChenZHIHAO-dev\/agentus-trace\/releases\?per_page=30$/);
 });
@@ -79,4 +80,38 @@ test("published tag can supersede a stale release list; unpublished source canno
     };
     assert.equal((await latestRelease(fetcher)).version,published?"0.1.12":"0.1.10");
   }
+});
+
+
+test("403 distinguishes rate limiting from an unclassified refusal", () => {
+  assert.match(releaseHttpError(new Response("",{status:403,headers:{"x-ratelimit-remaining":"0","retry-after":"60"}}),"检查更新").message,/限流.*60秒/);
+  const refused=releaseHttpError(new Response("",{status:403}),"下载插件包").message;
+  assert.match(refused,/下载插件包.*HTTP 403/);assert.match(refused,/不能据此认定断网/);
+});
+
+test("saved successful update survives reopening as pending reload metadata", async () => {
+  const f=source();const job={id:"00000000-0000-4000-8000-000000000000",version:"99.0.0",state:"succeeded",message:"verified"};
+  const info=await checkRelease("synthetic",f.fetcher,undefined,async()=>job);
+  assert.equal(info.job?.state,"succeeded");assert.equal(info.job?.version,"99.0.0");
+});
+
+test("failed candidate verification never asserts the version is latest", async () => {
+  const fetcher: typeof fetch=async input=>String(input).endsWith('package.json')?new Response('',{status:403}):Response.json([release('0.0.1')]);
+  const info=await checkRelease('synthetic',fetcher,undefined,async()=>undefined);
+  assert.equal(info.available,false);assert.match(info.warning!,/HTTP 403/);
+});
+
+
+test("restart metadata is restored only when the successful job matches installation", async () => {
+  const home=await mkdtemp(path.join(tmpdir(),'agentus-restart-state-')), previous=process.env.CODEX_HOME;
+  process.env.CODEX_HOME=home;
+  try {
+    const folder=path.join(home,'agentus-trace'), manifest=path.join(folder,'marketplace/plugins/agentus-trace/.codex-plugin/plugin.json');
+    await mkdir(path.dirname(manifest),{recursive:true});
+    await writeFile(path.join(folder,'update-status.json'),JSON.stringify({id:'00000000-0000-4000-8000-000000000000',version:'99.0.0',state:'succeeded',message:'verified'}));
+    await writeFile(manifest,JSON.stringify({version:'99.0.0'}));
+    assert.equal((await checkRelease('synthetic',source().fetcher)).job?.state,'succeeded');
+    await writeFile(manifest,JSON.stringify({version:'98.0.0'}));
+    assert.equal((await checkRelease('synthetic',source().fetcher)).job,undefined);
+  }finally{if(previous===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=previous;await rm(home,{recursive:true,force:true});}
 });

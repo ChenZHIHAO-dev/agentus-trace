@@ -92,7 +92,7 @@ export interface TimelineDTO {
 }
 export interface BootstrapDTO { version?: string; session?: SessionSummary; mode: "native" | "preview" | "demo"; canSelectSession: boolean; }
 export interface UpdateJobDTO { id: string; version: string; state: "running" | "succeeded" | "failed"; message: string; pid?: number; }
-export interface UpdateInfoDTO { runningVersion: string; latestVersion: string; available: boolean; prerelease: boolean; url: string; command: string; }
+export interface UpdateInfoDTO { job?: UpdateJobDTO; warning?: string; runningVersion: string; latestVersion: string; available: boolean; prerelease: boolean; url: string; command: string; }
 /** UI 只通过此接口读数；原生 MCP 和手动 HTTP 预览各自实现，均不经模型刷新。 */
 export interface TraceClient {
   bootstrap(): Promise<BootstrapDTO>;

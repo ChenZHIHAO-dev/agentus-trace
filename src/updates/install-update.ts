@@ -5,11 +5,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { unzipSync } from "fflate";
 import { VERSION } from "../core/version.js";
-import { compareVersions, latestRelease } from "./releases.js";
+import { compareVersions, latestRelease, releaseHttpError, releaseNetworkError } from "./releases.js";
 
-async function download(url: string, maxBytes: number, fetcher: typeof fetch): Promise<Uint8Array> {
-  const response = await fetcher(url, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`下载失败：HTTP ${response.status}。`);
+async function download(url: string, maxBytes: number, fetcher: typeof fetch, phase: string): Promise<Uint8Array> {
+  const response = await fetcher(url, { signal: AbortSignal.timeout(60_000) }).catch(error => { throw releaseNetworkError(error, phase); });
+  if (!response.ok) throw releaseHttpError(response, phase);
   if (!response.body) throw new Error("下载内容为空。");
   const chunks: Uint8Array[] = []; let bytes = 0;
   const reader = response.body.getReader();
@@ -47,11 +47,13 @@ export async function updatePlugin(options: UpdateOptions = {}): Promise<void> {
   const release = await latestRelease(fetcher);
   if (options.expectedVersion && release.version !== options.expectedVersion) throw new Error("发布版本已变化，请重新检查后更新。");
   log(`最新发布：v${release.version}${release.prerelease ? "（预发布）" : ""}\n${release.url}`);
-  if (compareVersions(release.version, current) <= 0) { log("✅ [无需更新] 未发现更高的已发布版本。"); return; }
+  if (compareVersions(release.version, current) <= 0) { if (release.warning) throw new Error(release.warning); log("✅ [无需更新] 未发现更高的已发布版本。"); return; }
   if (options.checkOnly) { log("📦 [发现新版本] 去掉 --check 可下载、校验并安装此版本。"); return; }
   log("📥 [下载更新] 获取预构建插件包和 SHA256 校验和…");
-  const archive = await download(release.archive, 10 * 1024 * 1024, fetcher);
-  const checksum = new TextDecoder().decode(await download(release.checksum, 1024, fetcher));
+  const archive = await download(release.archive, 10 * 1024 * 1024, fetcher, "下载插件包 github.com");
+  log("📥 插件包已下载，正在获取校验文件…");
+  const checksum = new TextDecoder().decode(await download(release.checksum, 1024, fetcher, "下载SHA256校验文件 github.com"));
+  log("🧪 正在校验SHA256并解压…");
   const files = unpackRelease(archive, checksum, release.version);
   const directory = await mkdtemp(path.join(tmpdir(), "agentus-update-"));
   try {

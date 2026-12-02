@@ -3,7 +3,7 @@ import { VERSION } from "../core/version.js";
 import logoSvg from "../../assets/logo.svg";
 import { renderCurrent, renderTasks, renderFiles, renderIssues } from "./execution-view.js";
 import { element, action, icon, clock, contextRing } from "./dom.js";
-import type { BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO, ExecutionDTO } from "../core/contracts.js";
+import type { UpdateJobDTO, BootstrapDTO, SessionSummary, TraceClient, TraceDetailDTO, TraceEventDTO, TraceKind, TraceMetricsDTO, TokenUsageDTO, ExecutionDTO } from "../core/contracts.js";
 import { actorLanes, eventSpan, filterEvents, formatDuration, reconcileTimelineWindow, groupTurns, overviewItems, MAX_VISIBLE_EVENTS, rangeEventIds, turnWindowLabel, refreshPinnedWindow, turnScope } from "./view-model.js";
 import { formatTokens, percent, selectedRequestTokens } from "../core/metrics.js";
 import type { KindFilter, OverviewLayout } from "./view-model.js";
@@ -76,6 +76,11 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
   let availableVersion: string | undefined;
   let updateInstalled = false;
+  let updateBusy = false;
+  let updateChecked = false;
+  let activeUpdateId: string | undefined;
+  let dismissedUpdateNotice = "";
+  let noticeKey = "";
   let queryTimer: ReturnType<typeof setTimeout> | undefined;
 
   root.classList.add("at-root");
@@ -108,47 +113,103 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const copyUpdate = action("复制更新命令", () => { void copy(updateCommand.textContent ?? "", copyUpdate); }, "at-button"); copyUpdate.hidden = true;
   const checkUpdate = action("检查更新", () => { void checkUpdates(); }, "at-button");
   const installUpdate = action("更新", () => { void installLatest(); }, "at-button at-install-update"); installUpdate.hidden = true;
-  const updateButton = action("", () => { binding.open = true; if (!availableVersion && !updateInstalled) void checkUpdates(); }, "at-icon-button at-update-button");
+  const updateButton = action("", () => { binding.open = !binding.open; if (binding.open && !availableVersion && !updateInstalled && !updateBusy) void checkUpdates(); }, "at-icon-button at-update-button");
   updateButton.append(icon("update")); updateButton.title = "版本与更新"; updateButton.setAttribute("aria-label", "版本与更新"); controls.append(updateButton);
-  source.append(versionLabel, checkUpdate, updateResult, installUpdate, element("p", "at-update-result", "备用命令只更新插件运行副本，不修改开发源码。"), updateCommand, copyUpdate);
+  const updateGuide = element("p", "at-update-guide"); updateGuide.hidden = true;
+  const releases = element("a", "at-button", "浏览器下载插件包"); releases.href = "https://github.com/ChenZHIHAO-dev/agentus-trace/releases"; releases.target = "_blank"; releases.rel = "noopener noreferrer";
+  const advanced = element("details", "at-update-advanced"); advanced.append(element("summary", "", "终端备用方式"), element("p", "at-update-result", "此命令更新插件运行副本，不修改开发源码。"), updateCommand, copyUpdate);
+  source.append(versionLabel, checkUpdate, updateResult, installUpdate, updateGuide, releases, advanced);
+  const updateNotice = element("div", "at-update-notice"); updateNotice.hidden = true; updateNotice.setAttribute("role", "status");
+  const updateNoticeText = element("span");
+  const noticeAction = action("查看", () => { binding.open = true; }, "at-toolbar-button");
+  const dismissNotice = action("稍后", () => { dismissedUpdateNotice = noticeKey; updateNotice.hidden = true; }, "at-toolbar-button");
+  updateNotice.append(updateNoticeText, noticeAction, dismissNotice);
+  function notifyUpdate(kind: string, text: string): void {
+    noticeKey = kind + ":" + text; updateNotice.dataset.state = kind;
+    if (updateNoticeText.textContent !== text) updateNoticeText.textContent = text;
+    updateNotice.hidden = dismissedUpdateNotice === noticeKey;
+    noticeAction.textContent = kind === "installed" ? "查看重开步骤" : kind === "available" ? "查看更新" : "查看详情";
+  }
+  function applyJob(result: UpdateJobDTO): void {
+    updateResult.textContent = result.message;
+    activeUpdateId = result.state === "running" ? result.id : undefined;
+    updateBusy = result.state === "running"; updateInstalled = result.state === "succeeded";
+    checkUpdate.disabled = updateBusy; installUpdate.disabled = updateBusy;
+    installUpdate.textContent = updateBusy ? "正在更新…" : "重试更新";
+    installUpdate.hidden = updateInstalled;
+    updateButton.setAttribute("aria-busy", String(updateBusy));
+    updateButton.classList.toggle("is-available", !updateInstalled && Boolean(availableVersion));
+    updateGuide.hidden = !updateInstalled;
+    if (updateInstalled) {
+      const text = `v${result.version}已安装，待重新载入；当前面板仍是v${VERSION}。`;
+      updateButton.title = text; updateButton.setAttribute("aria-label", text);
+      updateGuide.textContent = "待其他任务结束 → 完整退出Codex → 等旧进程结束再打开 → 核对面板/服务版本。不会自动重启桌面。";
+      notifyUpdate("installed", text);
+    } else notifyUpdate(updateBusy ? "updating" : "error", updateBusy ? result.message : "更新未完成：" + result.message);
+  }
+  async function pollUpdate(id: string): Promise<void> {
+    clearTimeout(updateTimer); updateTimer = undefined;
+    if (disposed || document.hidden || !client.updateStatus) return;
+    try {
+      const result = await client.updateStatus(id); if (disposed) return;
+      applyJob(result);
+      if (result.state === "running") updateTimer = setTimeout(() => { void pollUpdate(id); }, 1500);
+    } catch (error) {
+      if (disposed) return;
+      // 状态读取失败不等于后台安装失败，也不能让用户重复启动更新。
+      updateResult.textContent = "暂时无法读取更新状态：" + message(error) + " 后台任务可能仍在继续。";
+      notifyUpdate("error", "更新状态暂不可用，请查看详情；不要重复启动安装。");
+      updateTimer = setTimeout(() => { void pollUpdate(id); }, 5000);
+    }
+  }
   async function installLatest(): Promise<void> {
-    if (!availableVersion || !client.startUpdate || !client.updateStatus) return;
-    installUpdate.disabled = true; checkUpdate.disabled = true; updateResult.textContent = "正在准备更新…";
+    if (updateBusy || !availableVersion || !client.startUpdate || !client.updateStatus) return;
+    updateBusy = true; installUpdate.disabled = checkUpdate.disabled = true;
+    updateResult.textContent = "正在启动后台更新程序…";
+    notifyUpdate("updating", "正在启动后台更新程序…");
     try {
       const job = await client.startUpdate(availableVersion); if (disposed) return;
-      const poll = async () => {
-        if (disposed) return;
-        try {
-          const result = await client.updateStatus!(job.id); if (disposed) return;
-          updateResult.textContent = result.message;
-          if (result.state === "running") updateTimer = setTimeout(() => { void poll(); }, 1500);
-          else {
-            updateInstalled = result.state === "succeeded";
-            installUpdate.hidden = updateInstalled; installUpdate.disabled = false; checkUpdate.disabled = false;
-            if (updateInstalled) { updateButton.classList.remove("is-available"); updateButton.title = "新版已安装，待重新载入"; }
-          }
-        } catch (error) { if (!disposed) { updateResult.textContent = message(error); installUpdate.disabled = false; checkUpdate.disabled = false; } }
-      };
-      await poll();
-    } catch (error) { if (!disposed) { updateResult.textContent = message(error) + " 可使用下方终端命令更新。"; installUpdate.disabled = false; checkUpdate.disabled = false; } }
+      applyJob(job); if (job.state === "running") await pollUpdate(job.id);
+    } catch (error) {
+      if (disposed) return;
+      updateBusy = false; installUpdate.disabled = checkUpdate.disabled = false;
+      updateResult.textContent = "启动更新未完成：" + message(error);
+      notifyUpdate("error", updateResult.textContent);
+    }
   }
   async function checkUpdates(): Promise<void> {
-    if (!client.checkUpdate) { updateResult.textContent = "请在原生插件面板中检查更新，或在终端运行固定更新器。"; return; }
-    if (checkUpdate.disabled) return;
-    checkUpdate.disabled = true; updateResult.textContent = "正在检查发布版本…";
+    if (updateBusy || checkUpdate.disabled) return;
+    if (!client.checkUpdate) { updateResult.textContent = "当前入口不支持检查更新，可使用浏览器下载。"; return; }
+    updateChecked = true;
+    checkUpdate.disabled = true; checkUpdate.textContent = "正在检查…";
+    updateResult.textContent = "正在检查发布版本…"; updateButton.setAttribute("aria-busy", "true");
     try {
       const info = await client.checkUpdate(); if (disposed) return;
       versionLabel.textContent = `面板 v${VERSION} · 服务 v${info.runningVersion}`;
       availableVersion = info.available ? info.latestVersion : undefined;
-      updateButton.classList.toggle("is-available", info.available && !updateInstalled);
-      updateButton.title = info.available ? `有新版本 v${info.latestVersion}` : `已是最新版本 v${info.runningVersion}`;
-      updateButton.setAttribute("aria-label", updateButton.title);
-      installUpdate.hidden = !info.available || !client.startUpdate || updateInstalled;
-      installUpdate.textContent = "更新到 v" + info.latestVersion;
-      updateResult.textContent = info.available ? `发现 v${info.latestVersion}${info.prerelease ? "（预发布）" : ""}。点击更新即可安装。` : `已是最新版本 v${info.runningVersion}。`;
       updateCommand.textContent = info.command; updateCommand.hidden = copyUpdate.hidden = false;
-    } catch (error) { if (!disposed) updateResult.textContent = message(error); }
-    finally { if (!disposed) checkUpdate.disabled = false; }
+      updateInstalled = false; updateGuide.hidden = true;
+      if (info.job) {
+        applyJob(info.job);
+        if (info.job.state === "running") await pollUpdate(info.job.id);
+        return;
+      }
+      updateButton.classList.toggle("is-available", info.available);
+      updateButton.title = info.available ? `有新版本 v${info.latestVersion}，点击查看更新` : info.warning ? "暂不能确认最新版本" : `已是最新版本 v${info.runningVersion}`;
+      updateButton.setAttribute("aria-label", updateButton.title);
+      installUpdate.hidden = !info.available || !client.startUpdate; installUpdate.disabled = false;
+      installUpdate.textContent = "更新到 v" + info.latestVersion;
+      updateResult.textContent = info.available ? `发现 v${info.latestVersion}${info.prerelease ? "（预发布）" : ""}，点击下方按钮自动下载并安装。` : info.warning ? "暂不能确认已是最新：" + info.warning : `已是最新版本 v${info.runningVersion}。`;
+      if (info.available || info.warning) notifyUpdate(info.available ? "available" : "error", info.available ? `有新版本 v${info.latestVersion}，可点击更新。` : updateResult.textContent);
+      else updateNotice.hidden = true;
+    } catch (error) {
+      if (disposed) return;
+      availableVersion = undefined; installUpdate.hidden = true; updateButton.classList.remove("is-available");
+      updateButton.title = "检查更新失败，点击重试"; updateButton.setAttribute("aria-label", updateButton.title);
+      updateResult.textContent = message(error); notifyUpdate("error", "检查更新失败，未确认最新版本。点击查看详情。");
+    } finally {
+      if (!disposed) { checkUpdate.disabled = updateBusy; checkUpdate.textContent = "检查更新"; updateButton.setAttribute("aria-busy", String(updateBusy)); }
+    }
   }
   // 聊天来源移入页头按需展开，保留身份说明和完整ID复制能力。
   const binding = element("details", "at-binding");
@@ -244,7 +305,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   const tools = element("div", "at-tools"); tools.append(navigation, toolbar);
   const bottom = element("div", "at-bottom"); bottom.append(metricsPanel, footer);
   footer.title = "只读本地记录；按Codex回合分组，执行中补充提问可属于同一回合";
-  shell.append(header, currentHost, tools, overview, banner, status, workspace, bottom);
+  shell.append(header, updateNotice, currentHost, tools, overview, banner, status, workspace, bottom);
   root.replaceChildren(shell);
   // 仅管理顶层浮层；JSON/过程中的嵌套details不受外部点击影响。
   function closeOutside(event: Event): void {
@@ -939,6 +1000,8 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   }
 
   function onVisibility(): void {
+    if (!document.hidden && !updateChecked) void checkUpdates();
+    if (!document.hidden && updateBusy && activeUpdateId) void pollUpdate(activeUpdateId);
     if (document.hidden) closePopovers();
     if (!document.hidden && current()?.loaded) renderContent();
     else updateChrome();
