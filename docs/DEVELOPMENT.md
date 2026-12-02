@@ -1,8 +1,12 @@
 # 开发说明
 
+[返回 README](../README.md) · [安装、更新与卸载](../README.md#快速入手) · [日常使用](USAGE.md)
+
 ## 源码到插件的安装流程
 
-统一入口为node scripts/install.mjs。源码包存在src/cli.ts时，先通过当前Node运行npm-cli.js执行ci --ignore-scripts，再直接运行build.mjs；预构建包跳过此步。两种方式随后共用固定市场准备、CLI安装和实际MCP验证。根目录由import.meta.url确定，与终端当前目录无关。
+**安装当前 checkout 的入口是 `node scripts/install.mjs`，不是 `scripts/update.mjs`。** 下面的命令按源码根目录执行；使用脚本的绝对路径时，安装器也会通过 import.meta.url 找到源码根。
+
+源码包存在src/cli.ts时，先通过当前Node运行npm-cli.js执行ci --ignore-scripts，再直接运行build.mjs；预构建包跳过此步。两种方式随后共用固定市场准备、CLI安装和实际MCP验证。根目录由import.meta.url确定，与终端当前目录无关。
 
 | 阶段 | 负责文件 | 行为 |
 | --- | --- | --- |
@@ -30,6 +34,46 @@ CODEX_HOME/plugins/cache/agentus-local/agentus-trace/<版本>/
 Windows CLI查找顺序为PATH、常规用户安装位置、Get-AppxPackage的当前用户OpenAI.Codex登记；路径按实际包信息获取，不写死版本，也不改PATH。npm shim转换为其已安装JS入口，所有子进程传argv，不拼cmd字符串。自定义位置可通过--codex指定。macOS使用PATH中的CLI；文件复制/市场目录/进程调用共用跨平台代码。
 
 官方[插件打包说明](https://developers.openai.com/plugins/build/plugins#how-local-marketplaces-work)区分市场与安装缓存；CLI负责实际注册。新版回归包含合成CLI编排与真实MCP、移走下载目录后市场仍可读、无缓存错误提示及跨平台路径；原生桌面与macOS实机另验。
+
+## 开发时怎样把修改装进桌面
+
+以下命令均在自己的 Git 仓库根目录执行。首次克隆与预构建包用户命令见 [README](../README.md#快速入手)。
+
+**同步远端源码，再安装：**
+
+~~~sh
+git pull --ff-only
+node scripts/install.mjs
+~~~
+
+先确认 pull 成功；若有冲突或未提交修改，先处理 Git 提示。安装器不运行 git pull，也不替你合并改动。
+
+**只安装本地修改：**
+
+~~~sh
+node scripts/install.mjs
+~~~
+
+这个操作会重新准备锁定依赖并构建当前源码，再更新固定安装源和 Codex 缓存。没有必要发布一个新版本才能测试本地修改。若同版本缓存被桌面占用，任务结束后完整退出并保持关闭，再重跑安装；不以强杀其他任务来处理占用。
+
+**仅更新到公开发行版：**
+
+~~~sh
+node scripts/update.mjs
+~~~
+
+这条命令构建 `dist/update.mjs`，以 `--source` 读取当前固定安装源版本，然后查询 GitHub 的公开 Release；只有更高发布版才下载并安装。**它不会把当前 `src` 的改动安装进去，也不运行 git pull。** `--source` 表示从安装清单取得比较版本，不表示“使用本地源码安装”。
+
+| 操作完成 | 改变了什么 | 尚未完成什么 |
+| --- | --- | --- |
+| git pull | 当前 Git checkout | 构建、安装、运行服务重新载入 |
+| build | 当前 checkout 的 dist | 安装、运行服务重新载入 |
+| install.mjs 验证成功 | 固定安装源与 CLI 管理的运行缓存 | 已打开桌面的旧服务重新载入 |
+| update.mjs 安装并验证成功 | 已发布版本的安装副本 | 源码同步、未发布改动部署、旧服务重新载入 |
+
+已运行服务不会因磁盘文件被覆盖而热更新。等任务结束，完整退出并等旧主进程结束，再打开轨迹。面板/服务版本来自运行中的构建；如果只改代码而没改版本号，要核对实际功能或文案，版本号相同不足以证明代码相同。
+
+源码保留在自己的开发目录；固定安装源仅复制白名单材料和运行产物。卸载插件保留 checkout、node_modules、dist 和本地 Git 改动，详见[文件所有权](../README.md#安装到了哪里卸载删除什么)。
 
 ## 源码阅读路线
 
@@ -66,10 +110,11 @@ Node.js24+；Python3仅用于开发期发布检查和ZIP打包，产品运行时
 
 ~~~sh
 git clone https://github.com/ChenZHIHAO-dev/agentus-trace.git
-node ./agentus-trace/scripts/install.mjs
+cd agentus-trace
+node scripts/install.mjs
 ~~~
 
-手工构建/检查（Windows的npm.ps1若被策略阻止，可将npm替换为npm.cmd）：
+手工构建/检查（均在源码根目录运行；Windows 的 npm.ps1 若被策略阻止，可将 npm 替换为 npm.cmd）：
 
 ~~~sh
 npm ci --ignore-scripts
@@ -258,9 +303,9 @@ view-model的mergeEventWindow优先使用同来源sequence；groupTurns只合并
 
 ## 维护入口与文件所有权
 
-Windows setup.ps1负责最新包下载/校验/临时解压，临时目录在finally清理，保存恢复ProgressPreference避免PowerShell进度渲染残片；manage.mjs竖排菜单负责分发动作，更新始终调用查询远端的更新器。scripts/update.mjs为源码维护入口，按需安装锁定依赖，构建当前dist/update.mjs并以--source读取安装版本，不再调用旧固定更新器。更新优先使用验证成功后复制的固定更新器，其内联版本来自已验证安装；没有固定更新器时包内入口按未验证安装处理，不把源码包VERSION当作安装版本。
+Windows setup.ps1负责最新包下载/校验/临时解压，临时目录在finally清理，保存恢复ProgressPreference避免PowerShell进度渲染残片；manage.mjs 竖排菜单负责分发动作：已下载管理包高于当前安装版本时直接安装该包，否则调用查询远端的更新器；均使用已发布产物，不部署用户 checkout。scripts/update.mjs 是在源码目录运行的“发布版更新入口”，按需安装锁定依赖，构建当前 dist/update.mjs 并以 --source 读取安装版本，不再调用旧固定更新器。它不安装当前源码修改；本地开发使用 scripts/install.mjs。更新优先使用验证成功后复制的固定更新器，其内联版本来自已验证安装；没有固定更新器时包内入口按未验证安装处理，不把源码包VERSION当作安装版本。
 
-安装只将白名单文件放入CODEX_HOME/agentus-trace/marketplace，由Codex CLI管理版本缓存。卸载只管理这两处及登记；从不追踪或自动删除任意源码/手动ZIP。npm依赖缓存属于用户环境。目录与使用命令统一见README，不复制版本化旧命令。
+安装只将白名单文件放入CODEX_HOME/agentus-trace/marketplace，由Codex CLI管理版本缓存。卸载只管理这两处及登记；从不追踪或自动删除任意源码/手动ZIP。npm依赖缓存属于用户环境。目录与用户命令统一见 README；源码开发和发行版更新的不同语义见本页“开发时怎样把修改装进桌面”。
 
 概览默认按已加载事件索引排列；真实时间模式保留停顿。缩放仅改变DOM绘制宽度，选区仍使用同一轨道百分比，位置/倍率按聊天保存，不请求更多历史。Ctrl+滚轮和按钮提供缩放，横向滚动导航，适配重置。
 
@@ -272,3 +317,9 @@ Windows setup.ps1负责最新包下载/校验/临时解压，临时目录在fina
 更新界面由TypeScript/DOM实现；TraceClient→MCP维护工具→jobs.ts启动固定Node更新器→install-update.ts下载SHA256验证→安装器/官方Codex CLI→验证→update-status.json。Python不参与产品更新链路。setup.ps1只是Windows下载入口，外层irm被拒时尚未进入脚本。
 
 CLI按顺序保存阶段，完成前等待阶段写入结束，避免终态被旧进度覆盖。启动方不再spawn后写回旧running状态，短进程退出判定前复读终态。UI区分检查失败、状态读取失败与安装失败；成功状态配合安装清单恢复重开提醒，不自动关闭用户任务或宿主。
+
+## 文档修订与插件发布分开
+
+README、使用说明、开发说明的修订可以直接提交到 main，无需修改 package.json、锁文件或插件清单的版本，也不自动产生 Release。软件更新器只识别公开发布且资产完整的更高版本，不能把一次文档提交当成可安装更新。
+
+本次修订仅更新文档；运行时版本维持 0.1.14。详细修订记录放 CHANGELOG，不在 README 累积每版开发过程。在线文档比既有 ZIP 内的说明新是正常现象，查看最新操作以仓库 main 文档为准。

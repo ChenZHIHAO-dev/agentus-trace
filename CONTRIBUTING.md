@@ -1,6 +1,8 @@
 # 参与开发
 
-运行时使用TypeScript、Node.js 24与原生DOM。安装、预览和构建命令见[使用说明](docs/USAGE.md)，模块职责见[开发说明](docs/DEVELOPMENT.md)。
+运行时使用TypeScript、Node.js 24与原生DOM。安装和维护命令见[README](README.md#快速入手)，预览见[使用说明](docs/USAGE.md)，本地修改安装、模块职责和构建检查见[开发说明](docs/DEVELOPMENT.md)。
+
+本地功能验证使用 `node scripts/install.mjs` 安装当前源码；`node scripts/update.mjs` 安装的是公开发行版，不部署本地修改。仅修订文档时无需提升运行时版本或创建 Release。
 
 1. 在独立分支修改，每次聚焦一个问题；Git保留历史，不提交备份副本。
 2. 运行npm ci --ignore-scripts、npm run check；UI变化另做真实浏览器检查，合成宿主测试与原生桌面验收分别记录。
