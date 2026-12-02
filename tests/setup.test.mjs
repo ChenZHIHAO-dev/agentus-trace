@@ -29,7 +29,7 @@ function node {
   $script:managerExecuted = $true
   $global:LASTEXITCODE = 0
 }
-function Invoke-RestMethod { [pscustomobject]@{tag_name='v1.2.3';draft=$false;prerelease=$true} }
+function Invoke-RestMethod { param($Uri) if($Uri.EndsWith('package.json')){[pscustomobject]@{version='1.2.3'}} elseif($Uri.Contains('/tags/')){[pscustomobject]@{tag_name='v1.2.3';draft=$false;prerelease=$true}} else{[pscustomobject]@{tag_name='v1.2.2';draft=$false;prerelease=$true}} }
 function Invoke-WebRequest {
   param($Uri,$OutFile,[switch]$UseBasicParsing)
   $asset = Join-Path $fixtureRoot $(if ($Uri.EndsWith('.sha256')) {'fixture.sha256'} else {'fixture.zip'})

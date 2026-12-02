@@ -12,6 +12,14 @@ try {
   if ($nodeMajor -lt 24) { throw 'Node.js 24 or newer is required.' }
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $releases = Invoke-RestMethod 'https://api.github.com/repos/ChenZHIHAO-dev/agentus-trace/releases?per_page=30'
+  # Release lists can lag a newly published tag. Only trust a public, non-draft tag.
+  $sourceInfo = Invoke-RestMethod 'https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/package.json'
+  if ($sourceInfo.version -match '^[0-9]+[.][0-9]+[.][0-9]+$') {
+    try {
+      $publishedTag = Invoke-RestMethod ('https://api.github.com/repos/ChenZHIHAO-dev/agentus-trace/releases/tags/v' + $sourceInfo.version)
+      if (-not $publishedTag.draft) { $releases = @($releases) + @($publishedTag) }
+    } catch { Write-Host 'Source version is not publicly released yet; using published release list.' }
+  }
   $release = $releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v[0-9]+\.[0-9]+\.[0-9]+$' } | Sort-Object { [version]$_.tag_name.Substring(1) } -Descending | Select-Object -First 1
   if (-not $release) { throw 'No published release is available.' }
   $version = $release.tag_name.Substring(1)

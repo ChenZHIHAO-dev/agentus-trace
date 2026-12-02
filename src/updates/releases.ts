@@ -22,10 +22,20 @@ export function compareVersions(a: string, b: string): number {
 /** 请求仅携带固定仓库信息；不读取或发送聊天、文件路径、认证配置。 */
 export async function latestRelease(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<ReleaseInfo> {
   const timeout = AbortSignal.timeout(15_000);
-  const response = await fetcher(API, { headers: { Accept: "application/vnd.github+json", "User-Agent": "agentus-trace-update" }, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+  const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
+  const response = await fetcher(API, { headers: { Accept: "application/vnd.github+json", "User-Agent": "agentus-trace-update" }, signal: requestSignal });
   if (!response.ok) throw new Error(`无法检查更新：GitHub HTTP ${response.status}。请稍后重试或打开 Releases。`);
   const data: unknown = await response.json();
   if (!Array.isArray(data)) throw new Error("GitHub 返回的发行信息格式不正确。");
+  // 列表可能短暂落后于公开标签；源码版本本身不能证明已发布，必须复核tag。
+  try {
+    const source = await fetcher("https://raw.githubusercontent.com/ChenZHIHAO-dev/agentus-trace/main/package.json", { signal: requestSignal });
+    const info = source.ok ? await source.json() : {};
+    if (typeof info.version === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(info.version) && !data.some((item) => item?.tag_name === "v" + info.version && !item.draft)) {
+      const tag = await fetcher("https://api.github.com/repos/ChenZHIHAO-dev/agentus-trace/releases/tags/v" + info.version, { signal: requestSignal });
+      if (tag.ok) { const published = await tag.json(); if (!published.draft && published.tag_name === "v" + info.version) data.push(published); }
+    }
+  } catch { /* 未发布源码或网络不可用时，仍使用已获得的发行列表。 */ }
   const releases = data.filter(r => r && !r.draft && typeof r.tag_name === "string" && /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(r.tag_name));
   releases.sort((a, b) => compareVersions(b.tag_name.slice(1), a.tag_name.slice(1)));
   const release = releases[0];
