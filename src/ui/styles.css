@@ -164,7 +164,7 @@ html,body,#app{height:100%;min-height:0;margin:0}
 /* 更新控件放在已有来源弹层中，不增加常驻页头高度。 */
 .at-update-version{font-size:11px;color:var(--m);margin:8px 0}.at-update-result{font-size:11px;line-height:1.5;white-space:normal}.at-update-command{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0;user-select:text}.at-update-command[hidden]{display:none}
 
-.at-update-button{flex:none;color:var(--m)}.at-update-button.is-available{color:var(--a)}.at-install-update{color:var(--a)}.at-context-ring{flex:none}
+.at-update-button{flex:none;color:var(--i);border-radius:6px}.at-update-button.is-available{color:#fff;background:var(--a)}.at-install-update{color:var(--a)}.at-context-ring{flex:none}
 
 /* 每个统计弹层以自身按钮为锚点，脚本仅修正可见边界。 */
 .at-stat-card{position:relative}.at-stat-body{width:min(410px,calc(100vw - 16px));right:auto;transform:none}

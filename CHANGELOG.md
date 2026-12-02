@@ -2,6 +2,14 @@
 
 版本以 [package.json](package.json) 与插件清单为准；详细个人开发进度留在本地。
 
+## 0.1.8
+
+- 三个统计弹层、来源/更新弹层及当前执行详情支持点击外部、焦点移出、窗口失焦/隐藏和Escape关闭；弹层内部操作保持展开，销毁时移除监听。
+- 更新图标改为独立绘制的向下箭头与底框；最新版本显示主题线条，有更新时显示蓝底白图标，保留文字/无障碍状态。
+- 新增宿主连接生命周期说明与脱敏反馈草稿（本地），未改宿主客户端、未把退出竞态宣称为已修复。MacBook Pro原生仍待测。
+
+English: dismissible popovers and a conventional install-update icon with blue/white available state. Desktop restart diagnosis remains open.
+
 ## 0.1.7
 
 - 入口与标题改为“Agent 执行轨迹”。底部上下文环图按实际比例绘制，缺失时不伪造进度；回合统计使用仪表盘图标，显示模型请求次数与明确标注的回合输出均速。

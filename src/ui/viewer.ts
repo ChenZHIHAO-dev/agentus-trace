@@ -243,6 +243,22 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   footer.title = "只读本地记录；按Codex回合分组，执行中补充提问可属于同一回合";
   shell.append(header, currentHost, tools, overview, banner, status, workspace, bottom);
   root.replaceChildren(shell);
+  // 仅管理顶层浮层；JSON/过程中的嵌套details不受外部点击影响。
+  function closeOutside(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    for (const card of cards) if (!card.node.contains(target)) card.node.open = false;
+    if (!binding.contains(target) && !updateButton.contains(target)) binding.open = false;
+    for (const node of root.querySelectorAll<HTMLDetailsElement>(".at-current-details")) if (!node.contains(target)) node.open = false;
+  }
+  function closePopovers(): void {
+    for (const card of cards) card.node.open = false;
+    binding.open = false;
+    for (const node of root.querySelectorAll<HTMLDetailsElement>(".at-current-details")) node.open = false;
+  }
+  document.addEventListener("pointerdown", closeOutside, true);
+  document.addEventListener("focusin", closeOutside);
+  window.addEventListener("blur", closePopovers);
 
   function current(): ReadingState | undefined { return states.get(activeId); }
   function key(sessionId: string, eventId: string): string { return JSON.stringify([sessionId, eventId]); }
@@ -494,7 +510,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
     const state = current(); if (!state) return;
     state.range = undefined; renderContent();
   }
-  function onRangeKey(event: KeyboardEvent): void { if (event.key === "Escape") for (const card of cards) card.node.open = false; if (event.key === "Escape" && (current()?.range || overviewDrag)) { cancelRange(); clearRange(); } }
+  function onRangeKey(event: KeyboardEvent): void { if (event.key === "Escape") closePopovers(); if (event.key === "Escape" && (current()?.range || overviewDrag)) { cancelRange(); clearRange(); } }
   function position(event: PointerEvent): number {
     const rect = overview.querySelector(".at-overview-track")?.getBoundingClientRect();
     return rect?.width ? Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)) : 0;
@@ -875,6 +891,7 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   }
 
   function onVisibility(): void {
+    if (document.hidden) closePopovers();
     if (!document.hidden && current()?.loaded) renderContent();
     else updateChrome();
     if (!document.hidden) {
@@ -918,6 +935,9 @@ export function mountTraceViewer(root: HTMLElement, client: TraceClient): () => 
   return () => {
     disposed = true;
     statsResize.disconnect();
+    document.removeEventListener("pointerdown", closeOutside, true);
+    document.removeEventListener("focusin", closeOutside);
+    window.removeEventListener("blur", closePopovers);
     overviewDrag = undefined;
     root.removeEventListener("keydown", onRangeKey);
     epoch++;

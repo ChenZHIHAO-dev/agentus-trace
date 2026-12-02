@@ -24,7 +24,8 @@ export function icon(name: string): SVGSVGElement {
     clock: "M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
     tokens: "M4 6c0-4 16-4 16 0s-16 4-16 0Zm0 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
     gauge: "M4 19a9 9 0 1 1 16 0M12 4v2M5 8l2 2M19 8l-2 2M3 14h2M19 14h2M12 16l4-5M10 19h4",
-    update: "M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3",
+    // 通用安装/更新语义：向下箭头进入底框，独立绘制，不分发参考PNG。
+    update: "M12 3v12m-5-5 5 5 5-5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
     columns: "M8 4v16M16 4v16M4 4h16v16H4Z",
     list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
     lanes: "M3 6h9M8 12h13M3 18h13",
