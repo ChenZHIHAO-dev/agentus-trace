@@ -12,7 +12,16 @@ test("独立更新任务拒绝重复启动，返回成功/进程失败且不读�
   await mkdir(path.join(home, "agentus-trace"));
   try {
     const script = path.join(home, "agentus-trace/update.mjs");
-    await writeFile(script, `import {writeFile} from 'node:fs/promises';import path from 'node:path';const id=process.argv[process.argv.indexOf('--job')+1];await writeFile(path.join(process.env.CODEX_HOME,'agentus-trace/update-status.json'),JSON.stringify({id,version:'99.0.0',state:'succeeded',message:'synthetic complete'}));`);
+    // 模拟正式更新器的原子替换；直接覆盖会让并发轮询读到空文件或半段 JSON。
+    await writeFile(script, `
+      import {writeFile, rename} from 'node:fs/promises';
+      import path from 'node:path';
+      const id = process.argv[process.argv.indexOf('--job') + 1];
+      const target = path.join(process.env.CODEX_HOME, 'agentus-trace/update-status.json');
+      const temporary = target + '.' + process.pid + '.tmp';
+      await writeFile(temporary, JSON.stringify({id, version:'99.0.0', state:'succeeded', message:'synthetic complete'}));
+      await rename(temporary, target);
+    `);
     const results = await Promise.allSettled([startUpdateJob("99.0.0"), startUpdateJob("99.0.0")]);
     assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
     const job = (results.find(r => r.status === "fulfilled") as PromiseFulfilledResult<Awaited<ReturnType<typeof startUpdateJob>>>).value;
